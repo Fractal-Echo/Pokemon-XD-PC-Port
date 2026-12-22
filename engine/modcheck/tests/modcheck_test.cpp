@@ -371,6 +371,19 @@ void TestBadData(const mc::GameRules& rules) {
   check(r.ExitCode(false) == 1, "bad-data: exit code 1");
 }
 
+void TestEditedRowText(const mc::GameRules& rules) {
+  const auto run = [&](const char* body) {
+    const fs::path d = Fresh("rowtext");
+    write_file(d / "mod.json", "{ \"id\": \"rowtext\", \"name\": \"R\", \"version\": \"1.0\", \"author\": \"x\", \"description\": \"x\", \"game\": \"GXXE01\" }");
+    write_file(d / "data/lesson.json", body);
+    return Check(d, &rules);
+  };
+  const mc::Report ok = run("{ \"deckdata_virtual\": { \"#56\": { \"text\": { \"title\": \"New title\", \"explanation1\": \"Words\" } } } }");
+  check(!ok.Has("data-value") && !ok.Has("data-text"), "edited row: a \"text\" { ... } block of words is accepted");
+  check(run("{ \"deckdata_virtual\": { \"#56\": { \"text\": { \"title\": 5 } } } }").Has("data-text"), "edited row: a number as new text is called out");
+  check(run("{ \"deckdata_virtual\": { \"#56\": { \"other\": { \"a\": 1 } } } }").Has("data-value"), "edited row: any other { ... } block is still wrong");
+}
+
 void TestLooksOrSoundRule(const mc::GameRules& rules) {
   const fs::path mod = Fresh("sound-mod");
   write_file(mod / "mod.json", "{\"id\": \"sound-mod\", \"name\": \"Sound\", \"version\": \"1.0\", \"game\": \"MADE01\", \"applies\": \"any_time\"}");
@@ -894,6 +907,7 @@ int main() {
   TestNeedsPort();
   TestUpdates();
   TestBadData(rules);
+  TestEditedRowText(rules);
   TestBadLua(rules);
   TestLooksOrSoundRule(rules);
   TestXg(rules);

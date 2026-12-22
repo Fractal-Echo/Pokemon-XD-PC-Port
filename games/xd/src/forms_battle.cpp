@@ -1,4 +1,5 @@
 #include "xd_forms.h"
+#include "xd_zmoves.h"
 #include "mega_fx.h"
 
 #include "online_battle.h"
@@ -104,6 +105,13 @@ void* sFormed[16];
 int sFormedCount = 0;
 bool IsFormed(void* fop) { for (int i = 0; i < sFormedCount; i++) if (sFormed[i] == fop) return true; return false; }
 
+enum class Choice { Mega, Burst };
+struct FormTurn {
+  void* burst = nullptr;
+  uint32_t spent = 0, menuLimit = 1;
+};
+FormTurn sZ;
+Choice sChoice = Choice::Mega;
 bool sArmed = false;
 bool sFriendApplying = false;
 bool sUsed[2] = {false, false};
@@ -152,6 +160,7 @@ void* RecordOf(void* fop) {
 }
 
 const xd::forms::Form* FormOfRow(uint32_t row) {
+  if (xd::z::Enabled()) if (const auto* f = xd::z::CustomForm(row)) return f;
   for (const auto& f : xd::forms::All()) if (f.row == row) return &f;
   return nullptr;
 }
@@ -159,7 +168,7 @@ const xd::forms::Form* FormOfRow(uint32_t row) {
 bool StaysForBattle(uint32_t row) {
   const xd::forms::Form* f = FormOfRow(row);
   if (f == nullptr) return false;
-  if (f->kind == xd::forms::Kind::Mega || f->kind == xd::forms::Kind::Primal) return true;
+  if (xd::z::CustomForm(row) == f || f->kind == xd::forms::Kind::Mega || f->kind == xd::forms::Kind::Primal) return true;
   return f->kind == xd::forms::Kind::Battle &&
          (f->key.find("(Busted)") != std::string::npos || f->key.find("(Ash)") != std::string::npos || f->key.find("(Complete)") != std::string::npos);
 }
@@ -258,7 +267,8 @@ bool ApplyRow(void* fop, const xd::forms::Form& form) {
   pokemon_SetMaxHp(p, maxHpBefore);
   pokemon_SetHp(p, std::min<uint16_t>(hpBefore, maxHpBefore));
   for (uint8_t i = 0; i < 2; i++) fightOutPokemonSetZokuseiDataId(fop, i, pokemonDB_GetZokuseiDataId(static_cast<uint16_t>(form.row), i));
-  if (form.kind != xd::forms::Kind::Battle) fightOutPokemonSetTokuseiDataId(fop, pokemonGetTokuseiDataId(p));
+  if (form.kind != xd::forms::Kind::Battle || xd::z::CustomForm(form.row) == &form)
+    fightOutPokemonSetTokuseiDataId(fop, pokemonGetTokuseiDataId(p));
   NoteKept(fop, form.row);
   return true;
 }
@@ -354,8 +364,19 @@ extern "C" void PortXD_FormsHensinLevelUp(void* fop) {
 extern "C" void* PortXD_RealActionWaza(void* fop, int32_t a, int32_t kind, int32_t c, void* data, int32_t waza, uint16_t target, int8_t banme, uint8_t autoMake);
 extern "C" void* fightOutPokemonCreateFightActionAttackWaza(void* fop, int32_t a, int32_t kind, int32_t c, void* data, int32_t waza, uint16_t target,
                                                             int8_t banme, uint8_t autoMake) {
+  const bool local = !sFriendApplying && !autoMake && fop && xd::z::Enabled() && fightOutPokemonIsGcHeroFightOutPokemon(fop);
+  bool burst = false;
+  if (local) {
+    if (sZ.burst == fop) sZ.burst = nullptr;
+    const auto species = figthOutPokemonGetPokemonDataId(fop);
+    const auto item = fightOutPokemonGetSoubiItemDataId(fop);
+    burst = sArmed && sChoice == Choice::Burst && !(sZ.spent & xd::z::Limit(species, item)) && !sZ.burst && xd::z::Burst(species, item);
+  }
   void* r = PortXD_RealActionWaza(fop, a, kind, c, data, waza, target, banme, autoMake);
-  if (xd::forms::MegaRule() && !sFriendApplying && MegaFormFor(fop) != nullptr && !sUsed[SideOf(fop)]) {
+  if (local && sChoice != Choice::Mega) {
+    if (r && burst) sZ.burst = fop;
+    sArmed = false;
+  } else if (xd::forms::MegaRule() && !sFriendApplying && MegaFormFor(fop) != nullptr && !sUsed[SideOf(fop)]) {
     if (sArmed || TestArm()) Mark(fop, true);
     sArmed = false;
   }
@@ -367,6 +388,8 @@ namespace xd::forms {
 bool MegaRule() { return Loaded() && xd::challenges::Active("mega_evolution"); }
 
 void BattleEnded() {
+  sZ = {};
+  sChoice = Choice::Mega;
   xd::megafx::Reset();
   sArmed = false;
   sUsed[0] = sUsed[1] = false;
@@ -390,10 +413,25 @@ bool TakeChoiceMega(void* fop) {
 }
 
 void TurnStart() {
-  if (!MegaRule()) return;
+  if (!MegaRule() && !z::Enabled()) return;
   const int turn = fightFloor_GetTurnCount(nullptr);
   if (turn == sLastTurn) return;
   sLastTurn = turn;
+  if (sZ.burst) {
+    void* fop = sZ.burst;
+    sZ.burst = nullptr;
+    if (Slot(fop) >= 0) {
+      const auto species = figthOutPokemonGetPokemonDataId(fop);
+      const auto item = fightOutPokemonGetSoubiItemDataId(fop);
+      const auto limit = z::Limit(species, item);
+      const auto row = (sZ.spent & limit) ? 0 : z::Burst(species, item);
+      if (const auto* form = row ? FormOfRow(row) : nullptr) {
+        megafx::Begin(fop);
+        if (SwapTo(fop, *form, 0)) sZ.spent |= limit;
+      }
+    }
+  }
+  if (!MegaRule()) return;
   if (!xd::online::Active()) {
     for (uint8_t b = 0; b < 4; b++) {
       void* fop = fightFloorGetFightOutBanmeToValidFightOutPokemon(nullptr, b);
@@ -713,25 +751,41 @@ void RowCleanup() {
 
 int RowState() {
   if (!sShifted) return 0;
-  return sUsed[0] ? 3 : (sArmed ? 2 : 1);
+  const bool used = sChoice == Choice::Burst ? (sZ.spent & sZ.menuLimit) || sZ.burst : sUsed[0];
+  return used ? 3 : (sArmed ? 2 : 1);
 }
 }
 
 extern "C" int32_t PortXD_RealMenuFightOpenWaza(void* trainer, void* status, uint32_t b, int32_t c);
 extern "C" int32_t menuFightOpenWaza(void* trainer, void* status, uint32_t b, int32_t c) {
-  if (xd::forms::MegaRule() && status != nullptr && !sShifted) {
+  if ((xd::forms::MegaRule() || xd::z::Enabled()) && status != nullptr && !sShifted) {
     void* fop = static_cast<MenuWazaStatus*>(status)->fightOutPokemon;
-    const xd::forms::Form* f = fop != nullptr && fightOutPokemonIsGcHeroFightOutPokemon(fop) ? ResolveMega(fop, true) : nullptr;
-    if (f != nullptr) {
+    const bool hero = fop && fightOutPokemonIsGcHeroFightOutPokemon(fop);
+    const xd::forms::Form* f = hero && xd::forms::MegaRule() ? ResolveMega(fop, true) : nullptr;
+    sChoice = Choice::Mega;
+    if (hero && xd::z::Enabled()) {
+      sArmed = false;
+      if (sZ.burst == fop) sZ.burst = nullptr;
+      const auto species = figthOutPokemonGetPokemonDataId(fop);
+      const auto item = fightOutPokemonGetSoubiItemDataId(fop);
+      if (xd::z::Burst(species, item)) {
+        sZ.menuLimit = xd::z::Limit(species, item);
+        sChoice = Choice::Burst;
+      }
+    }
+    if (f || sChoice != Choice::Mega) {
       std::string stone;
-      if (f->move != 0) {
+      if (sChoice != Choice::Mega) {
+        void* d = itemDataBiosGetPtr(fightOutPokemonGetSoubiItemDataId(fop));
+        if (d) stone = Utf8Of(GSmsgGetGSchar(itemDataBiosGetName(d)));
+      } else if (f->move != 0) {
         void* w = wazaDataBiosGetPtr(static_cast<uint16_t>(f->move));
         if (w != nullptr) stone = Utf8Of(GSmsgGetGSchar(wazaDataBiosGetName(w)));
       } else {
         void* d = itemDataBiosGetPtr(static_cast<uint16_t>(f->stone));
         if (d != nullptr) stone = Utf8Of(GSmsgGetGSchar(itemDataBiosGetName(d)));
       }
-      { std::lock_guard<std::mutex> l(sRowLock); sRowStone = stone; sRowByMove = f->move != 0; sRowFop = fop; }
+      { std::lock_guard<std::mutex> l(sRowLock); sRowStone = stone; sRowByMove = sChoice == Choice::Mega && f && f->move != 0; sRowFop = fop; }
       ShiftItems(true);
       sShifted = true;
       sGrown = true;
@@ -789,7 +843,7 @@ void DrawRow() {
   }
   xd::kit2::DrawPiece(dl, P(46, cy - 8.f), P(46 + 34.f, cy + 8.f), xd::kit2::Piece{0x1867, 175, 35, 34, 16}, false, false, tint);
   const float scale = 0.88f;
-  const char* label = engine::i18n::Tr("Mega Evolution");
+  const char* label = sChoice == Choice::Burst ? engine::i18n::Tr("Change Form") : engine::i18n::Tr("Mega Evolution");
   const uint8_t tg = used ? 96 : (chosen ? 255 : 200);
   PortXD_GameText(88.f, cy - 10.f, label, tg, tg, tg, 255, scale);
   const float sw = PortXD_GameTextWidth(stone.c_str(), scale);
@@ -812,7 +866,8 @@ static void PadSeen(const PADStatus* status) {
   if (zAt > 0 && openFrames >= zAt && openFrames < zAt + 3) down = true;
   const bool edge = down && !was;
   was = down;
-  if (!edge || sFriendApplying || !xd::forms::MegaRule()) return;
+  if (!edge || sFriendApplying || (!xd::forms::MegaRule() && !xd::z::Enabled())) return;
+  if (sChoice != Choice::Mega && (!sShifted || RowState() == 3)) return;
   if (!menuIsCheck(0x39)) return;
   sArmed = !sArmed;
 }
@@ -822,10 +877,28 @@ struct Register {
 } sRegister;
 }
 
+namespace xd::z {
+void EndTurn() { sZ.burst = nullptr; }
+int ReplayChoice(void* fop) { return fop && sZ.burst == fop ? 2 : 0; }
+bool RestoreChoice(void* fop, int action, int slot, int move) {
+  if (!fop || !Enabled() || slot < 0 || slot >= 4 || !fightOutPokemonIsGcHeroFightOutPokemon(fop)) return false;
+  void* p = fightOutPokemonGetPokemonPtr(fop);
+  if (!p) return false;
+  const auto source = pokemon_GetPokemonWazaDataId(p, slot);
+  const auto species = figthOutPokemonGetPokemonDataId(fop);
+  const auto item = fightOutPokemonGetSoubiItemDataId(fop);
+  if (action != 2 || (sZ.spent & Limit(species, item)) || sZ.burst || !source || source != move || !Burst(species, item)) return false;
+  sZ.burst = fop;
+  std::fprintf(stderr, "[forms] replay: form change from slot %d, move %d\n", slot, move);
+  return true;
+}
+}
+
 namespace {
 const xd::savestate::BytesFeature sStateFeature(
     "forms_battle",
     [](portstate::Out& o) {
+      o.pod(sZ); o.pod(sChoice);
       o.raw(sFormed, sizeof sFormed); o.pod(sFormedCount); o.pod(sArmed); o.pod(sFriendApplying); o.raw(sUsed, sizeof sUsed);
       o.raw(sPending, sizeof sPending); o.raw(sChoiceMega, sizeof sChoiceMega); o.raw(sSeen, sizeof sSeen); o.pod(sLastTurn);
       o.pod(sSeenCount); o.raw(sGiven, sizeof sGiven); o.pod(sGivenCount);
@@ -835,6 +908,7 @@ const xd::savestate::BytesFeature sStateFeature(
       for (const auto& p : sSavedY) { o.pod(p.first); o.pod(p.second); }
     },
     [](portstate::In& in) {
+      sZ = in.pod<FormTurn>(); sChoice = in.pod<Choice>();
       in.raw(sFormed, sizeof sFormed); sFormedCount = in.pod<int>(); sArmed = in.pod<bool>(); sFriendApplying = in.pod<bool>(); in.raw(sUsed, sizeof sUsed);
       in.raw(sPending, sizeof sPending); in.raw(sChoiceMega, sizeof sChoiceMega); in.raw(sSeen, sizeof sSeen); sLastTurn = in.pod<int>();
       sSeenCount = in.pod<int>(); in.raw(sGiven, sizeof sGiven); sGivenCount = in.pod<int>();

@@ -452,6 +452,10 @@ int main(int argc, char** argv) {
     CHECK(ActionNumbers("2 0 19 5 1 0 0 0 0 0 1 19 6 2 0 0 0 0 1") == 9);
     CHECK(ActionNumbers("2 0 19 5 1 0 0 0 0 0 1 19 6 2 0 0 0 0") == 0);
     CHECK(ActionNumbers("") == 0 && ActionNumbers("x 1 2") == 0);
+    const std::string z = "1 0 19 661 1 0 0 0 0 0 1";
+    CHECK(ActionNumbers(z, true) == 10 && ActionNumbers(z) == 0);
+    CHECK(RoomActionWidth(1, 10) == 0 && RoomActionWidth(2, 20) == 0);
+    CHECK(RoomActionWidth(2, 16) == 8 && RoomActionWidth(2, 18) == 9);
     CHECK(ActionNumbers("1 0 8 0 0 0 0 0 0 0") == 9);
   }
 

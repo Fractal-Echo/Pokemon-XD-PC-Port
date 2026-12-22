@@ -147,6 +147,26 @@ int main() {
   h4.hiddenNat[555] = 1;
   CHECK(Digest(h4) != hd);
 
+  Defs sm;
+  ParseFile("m", "battle/sm.json", R"({
+    "abilities": {
+      "Marvel Scale": { "id": 63, "override": true, "stat_mods": [ {"stat": "def", "mult": 1.5, "when": "has_status"} ] },
+      "Guts": { "id": 62, "override": true, "ignore_burn": true, "stat_mods": [ {"stat": "attack", "mult": 1.5, "when": "has_status"} ] },
+      "Marvel Wall": { "id": 140, "stat_mods": [ {"stat": "sp_defense", "mult": 1.5, "when": "user_status:burn"}, {"stat": "accuracy", "mult": 1.3}, {"stat": "evasion", "mult": 1.2, "when": ["has_status", "weather:sun"]} ] },
+      "Bad Stat": { "id": 141, "stat_mods": [ {"stat": "sparkle", "mult": 2} ] }
+    }
+  })", Resolve, sm);
+  Finish(sm);
+  CHECK(sm.abilities.size() == 3 && sm.problems.size() == 1);
+  CHECK(sm.abilities[0].statMods.size() == 1 && sm.abilities[0].statMods[0].stat == 2 && sm.abilities[0].statMods[0].percent == 150 && sm.abilities[0].statMods[0].when[0].kind == Cond::HasStatus);
+  CHECK(sm.abilities[1].ignoreBurn && sm.abilities[1].statMods[0].stat == 1 && !sm.abilities[0].ignoreBurn);
+  CHECK(sm.abilities[2].statMods.size() == 3 && sm.abilities[2].statMods[0].stat == 5 && sm.abilities[2].statMods[0].when[0].kind == Cond::UserStatusKind && sm.abilities[2].statMods[0].when[0].arg == 6);
+  CHECK(sm.abilities[2].statMods[1].stat == 6 && sm.abilities[2].statMods[2].stat == 7 && sm.abilities[2].statMods[2].when.size() == 2);
+  const uint64_t smd = Digest(sm);
+  Defs sm2 = sm;
+  sm2.abilities[1].ignoreBurn = false;
+  CHECK(Digest(sm2) != smd);
+
   Defs r3;
   ParseFile("m", "battle/r3.json", R"({
     "moves": { "Hex": { "needs_physical_hit": true }, "Bite": { "heats_up": true }, "Flame Charge": { "type_from_user": true } },

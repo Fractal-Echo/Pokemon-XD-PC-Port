@@ -129,6 +129,7 @@ struct Save {
   uint64_t memcardId = 0;
   uint32_t gameSaveCount = 0;
   uint32_t floorId = 0;
+  uint32_t battleResumeFloorId = 0;
   double playTimeSeconds = 0;
   uint8_t optionNoVibration = 0, optionAudio = 0;
   uint32_t sysHeadChecksum = 0;

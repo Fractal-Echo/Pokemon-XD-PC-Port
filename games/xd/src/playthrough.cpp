@@ -36,6 +36,8 @@
 #include "xd_rental_box.h"
 #include "xd_pc_boxes.h"
 #include "script_store.h"
+#include "xd_room_recovery.h"
+#include <saveext.h>
 #include "xd_user_folder.h"
 #include "xd_test_run.h"
 #include "xd_xg.h"
@@ -1705,6 +1707,7 @@ void ContinueSetUp(const ep::Setup* setup, const char* why) {
   xd::expshare::SetActive(!xd::expshare::TestSwitch().empty() ? xd::expshare::TestSwitch()
                           : setup != nullptr && setup->engine == ep::Engine::Enhanced ? setup->options : std::vector<std::string>(), why);
   xd::challenges::SetState(setup != nullptr ? setup->challengeState : std::vector<std::string>(), why);
+  if (setup != nullptr && setup->safeReturn.Valid()) xd::roomrec::SetLast({setup->safeReturn.floor, setup->safeReturn.entrance});
   if (setup != nullptr) {
     xd::battles::Set(setup->battlesWon, setup->battlesWonKept, why);
     xd::pokedex::SetLists(setup->dexCaught, setup->dexShiny, setup->dexKept);
@@ -1717,7 +1720,114 @@ void ContinueSetUp(const ep::Setup* setup, const char* why) {
   }
 }
 
-bool ContinueWatch() { return sCardState == CardState::Setup && !sRestarted; }
+extern "C" void* floordata;
+namespace {
+ep::RoomRecovery sRoomPlan;
+bool sRoomPlanned = false, sRoomChosen = false;
+constexpr uint32_t kLastOriginalFloor = 0x3E7;
+constexpr xd::roomrec::Place kStorySafe = {0x8D, 0};
+
+bool ReadCardLocation(uint32_t& floor, uint32_t& battle) {
+  if (!sCardId.found) return false;
+  std::vector<uint8_t> data;
+  xd::save::Save save;
+  xd::save::ReadReport report;
+  std::string error;
+  if (!xp::SaveDataOf(sCardId, data) || !xd::save::ReadSave(data, save, report, error)) return false;
+  floor = save.floorId, battle = save.battleResumeFloorId;
+  return true;
+}
+bool HoldsUnknownIds() {
+  if (xd::gen4::Loaded() || xd::xg::On()) return false;
+  std::vector<uint8_t> data;
+  xd::save::Save save;
+  xd::save::ReadReport report;
+  std::string error;
+  if (!xp::SaveDataOf(sCardId, data) || !xd::save::ReadSave(data, save, report, error)) return false;
+  return !xd::save::UnknownIds(save, {415, 375, 594}).empty();
+}
+const ep::RoomRecovery& RoomPlanNow() {
+  if (sRoomPlanned) return sRoomPlan;
+  sRoomPlanned = true;
+  sRoomPlan = ep::RoomRecovery();
+  uint32_t floor = 0, battle = 0;
+  if (floordata == nullptr || !ReadCardLocation(floor, battle)) return sRoomPlan;
+  ep::RoomRecoveryInput in;
+  in.floor = floor, in.battleFloor = battle;
+  in.floorExists = [](uint32_t f) { return xd::roomrec::FloorExists(f); };
+  in.entranceOk = [](uint32_t f, uint32_t e) { return xd::roomrec::EntranceOk(f, e); };
+  in.setup = sCardState == CardState::Setup ? &sCardSetup : nullptr;
+  in.now = CurrentAddedRows();
+  in.loadedMods = LoadedModIds();
+  in.fallback = {kStorySafe.floor, kStorySafe.entrance};
+  std::vector<uint8_t> ext;
+  if (engine::saveext::ReadAll(engine::saveext::FileFor(xp::SetupFolder(), sCardId.key), ext)) in.storageMods = xd::scriptstore::ModsInExtensionFile(ext);
+  if (sCardState != CardState::Setup && HoldsUnknownIds()) in.otherBlocker = "the save holds Pokemon, moves or items past the game's own tables";
+  sRoomPlan = ep::PlanRoomRecovery(in);
+  if (sRoomPlan.kind != ep::RoomRecovery::Kind::None) {
+    const bool recover = sRoomPlan.kind == ep::RoomRecovery::Kind::Recover;
+    std::fprintf(stderr, "[room recovery] the save's room %u (battle room %u) is not there: %s; %s (%s)%s\n", floor, battle, sRoomPlan.what.c_str(),
+                 recover ? "RETURN TO SAFETY is offered" : "only switching the mod on again is offered", sRoomPlan.why.c_str(),
+                 recover ? (" target room " + std::to_string(sRoomPlan.target.floor) + " entrance " + std::to_string(sRoomPlan.target.entrance)).c_str() : "");
+  }
+  return sRoomPlan;
+}
+std::string RoomText(const ep::RoomRecovery& p) {
+  const std::string head = p.modName.empty() ? Fmt(Tr("This save was made inside a place that a mod added (room number %u), and that mod is not on now."), p.floor)
+                                             : Fmt(Tr("This save was made inside a place added by the mod \"%s\", and that mod is not on now."), p.modName.c_str());
+  if (p.kind == ep::RoomRecovery::Kind::Recover) {
+    return head + "\f" + Tr("Switch the mod on again to carry on from there. Or return to safety: you start in a place from the original game, and nothing on the card changes until you save.");
+  }
+  return head + " " + Tr("Switch it on again, then choose CONTINUE. Nothing on the card was changed.");
+}
+bool sRoomWatchDone = false, sRoomWatch = false;
+}
+
+bool RoomWatch() {
+  if (sRoomWatchDone) return sRoomWatch;
+  sRoomWatchDone = true;
+  uint32_t floor = 0, battle = 0;
+  sRoomWatch = ReadCardLocation(floor, battle) && (floor > kLastOriginalFloor || battle > kLastOriginalFloor);
+  return sRoomWatch;
+}
+
+void RoomAnswer(bool returnToSafety) {
+  if (!returnToSafety) {
+    std::fprintf(stderr, "[room recovery] the player went back (nothing changed)\n");
+    Note("continue stopped: the save's room is not there");
+    return;
+  }
+  sRoomChosen = true;
+  xd::roomrec::StartRecovery({sRoomPlan.target.floor, sRoomPlan.target.entrance});
+  std::fprintf(stderr, "[room recovery] the player chose RETURN TO SAFETY: room %u entrance %u (%s)\n", sRoomPlan.target.floor, sRoomPlan.target.entrance, sRoomPlan.why.c_str());
+  Note("continue: return to safety (room " + std::to_string(sRoomPlan.target.floor) + ", entrance " + std::to_string(sRoomPlan.target.entrance) + ")");
+  sInjectA = 4;
+  sInjectFrom = PortVI_GetFlipCount();
+}
+
+bool RoomCheckAtContinue(PADStatus* status) {
+  if (sRoomChosen) return false;
+  const ep::RoomRecovery& plan = RoomPlanNow();
+  if (plan.kind == ep::RoomRecovery::Kind::None) return false;
+  const bool offer = plan.kind == ep::RoomRecovery::Kind::Recover;
+  if (const char* answer = std::getenv("XD_ROOM_RECOVER")) {
+    std::fprintf(stderr, "[room recovery] XD_ROOM_RECOVER=%s: %s\n", answer, RoomText(plan).c_str());
+    if (offer && std::strcmp(answer, "safe") == 0) {
+      sRoomChosen = true;
+      xd::roomrec::StartRecovery({plan.target.floor, plan.target.entrance});
+      std::fprintf(stderr, "[room recovery] RETURN TO SAFETY: room %u entrance %u (%s)\n", plan.target.floor, plan.target.entrance, plan.why.c_str());
+      return false;
+    }
+  }
+  for (int i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+    if (status[i].err == PAD_ERR_NONE) status[i].button &= static_cast<u16>(~PAD_BUTTON_A);
+  }
+  PortInput_LatchHeld();
+  std::fprintf(stderr, "[room recovery] CONTINUE kept: the save's room is not there (%s)\n", offer ? "the player is offered Return to safety" : "reinstall only");
+  return PortXD_OpenRoomQuestion(RoomText(plan), offer);
+}
+
+bool ContinueWatch() { return (sCardState == CardState::Setup || RoomWatch()) && !sRestarted; }
 void NoteTitleSeen() { sTitleSeen = true; }
 void NoteNewGameCreated() {
   sNewGameCreated = true;
@@ -1936,6 +2046,7 @@ bool TitleInputImpl(PADStatus* status, int select, u16 newButtons) {
       return false;
     }
   }
+  if (select == 1 && RoomCheckAtContinue(status)) return true;
   if (!sScreen) {
     const bool watched = sAsk || TimerWatch() || PickerPossible();
     if (select == 0) {
@@ -2112,7 +2223,15 @@ extern "C" {
 int PortXD_SaveBoundToOtherRows(char* text, size_t size) {
   if (sCardState != CardState::Setup || sCardSetup.addedRows.empty()) return 0;
   const std::vector<ep::AddedRowRef> now = CurrentAddedRows();
-  const ep::BoundCheck check = ep::CheckBound(sCardSetup, now);
+  const std::vector<ep::AddedRowRef> location = ep::LocationRowsMissing(sCardSetup, now);
+  ep::Setup relaxed = sCardSetup;
+  relaxed.addedRows.erase(std::remove_if(relaxed.addedRows.begin(), relaxed.addedRows.end(),
+                                         [&](const ep::AddedRowRef& r) { return std::find(location.begin(), location.end(), r) != location.end(); }),
+                          relaxed.addedRows.end());
+  if (!location.empty()) {
+    std::fprintf(stderr, "[playthrough] %zu room / flag row(s) of mods that are not there now stay in the setup (not a reason to refuse: where the save stands decides)\n", location.size());
+  }
+  const ep::BoundCheck check = ep::CheckBound(relaxed, now);
   std::string list;
   if (check.plan.Refused()) {
     for (size_t i = 0; i < check.plan.problems.size() && i < 3; i++) list += (i > 0 ? "; " : "") + check.plan.problems[i];
@@ -2128,6 +2247,7 @@ int PortXD_SaveBoundToOtherRows(char* text, size_t size) {
     if (xp::RemapCardSave(sCardId, map, changed, error)) {
       std::fprintf(stderr, "[playthrough] labels: the save's numbers were changed to the numbers the mods give now (%zu values; the old file is in the save backups)\n", changed);
       sCardSetup.addedRows = now;
+      sCardSetup.addedRows.insert(sCardSetup.addedRows.end(), location.begin(), location.end());
       if (!WriteSetup(xp::SetupFileFor(sCardId), sCardSetup)) {
         std::fprintf(stderr, "[playthrough] could not write %ls\n", xp::SetupFileFor(sCardId).wstring().c_str());
       }
@@ -2139,10 +2259,10 @@ int PortXD_SaveBoundToOtherRows(char* text, size_t size) {
   }
   std::string out;
   if (check.plan.Refused() && xd::xg::On() && !xd::xg::restore::Prepared()) {
-    ep::Setup others = sCardSetup;
+    ep::Setup others = relaxed;
     others.addedRows.erase(std::remove_if(others.addedRows.begin(), others.addedRows.end(), [](const ep::AddedRowRef& r) { return r.mod == "xg_restore"; }),
                            others.addedRows.end());
-    if (others.addedRows.size() != sCardSetup.addedRows.size()) {
+    if (others.addedRows.size() != relaxed.addedRows.size()) {
       out = Tr("This XG save has Venonat, Hypno, Furret or Hoppip. Choose your plain Pokemon XD disc on the launcher's Disc page so the game can load them.");
       const ep::BoundCheck rest = ep::CheckBound(others, now);
       list.clear();
@@ -2428,6 +2548,20 @@ void PortXD_PlaythroughSaveWritten(const uint8_t* file, size_t size) {
           SetupWriteFailed(f);
         }
       }
+    }
+  }
+  if (sCardState == CardState::Setup && xd::roomrec::Last().floor != 0) {
+    const bool hasRooms = !sCardSetup.PlaceMods().empty() ||
+                          std::any_of(sCardSetup.addedRows.begin(), sCardSetup.addedRows.end(), [](const ep::AddedRowRef& r) { return r.table == "floordata"; });
+    const ep::SafePlace now{xd::roomrec::Last().floor, xd::roomrec::Last().entrance};
+    if (hasRooms && now != sCardSetup.safeReturn) {
+      sCardSetup.safeReturn = now;
+      if (!WriteSetup(xp::SetupFileFor(id), sCardSetup)) {
+        std::fprintf(stderr, "[playthrough] could not write %ls\n", xp::SetupFileFor(id).wstring().c_str());
+      } else {
+        std::fprintf(stderr, "[room recovery] the last original entrance kept with the save: room %u, entrance %u\n", now.floor, now.entrance);
+      }
+      if (sChosen != Chosen::None && !sCurrentUnknown) sCurrent.safeReturn = now;
     }
   }
   if (sCardState == CardState::Setup && xd::saveext::RequiredNow() != sCardSetup.extRequired) {

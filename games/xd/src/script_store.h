@@ -1,6 +1,8 @@
 #pragma once
 #include <script_host.h>
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace xd::scriptstore {
 
@@ -10,5 +12,7 @@ void RegisterSaveExt();
 void RegisterApis(engine::script::Host& host);
 void Describe(void* record, engine::script::Value& v);
 bool FindInBoxes(void* pokemon, int& box, int& place);
+
+std::vector<std::string> ModsInExtensionFile(const std::vector<uint8_t>& ext);
 
 }

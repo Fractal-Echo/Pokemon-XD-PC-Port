@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -62,8 +63,16 @@ struct PlayStats {
   uint32_t battlesWon = 0, battlesLost = 0, battlesOther = 0;
 };
 
+struct SafePlace {
+  uint32_t floor = 0, entrance = 0;
+  bool Valid() const { return floor != 0; }
+  bool operator==(const SafePlace& o) const { return floor == o.floor && entrance == o.entrance; }
+  bool operator!=(const SafePlace& o) const { return !(*this == o); }
+};
+
 struct Setup {
   Speedrun speedrun;
+  SafePlace safeReturn;
   PlayStats stats;
   Engine engine = Engine::Faithful;
   std::vector<std::pair<std::string, std::string>> roomRecipes;
@@ -134,6 +143,35 @@ struct BoundCheck {
   mods::RemapPlan plan;
 };
 BoundCheck CheckBound(const Setup& setup, const std::vector<AddedRowRef>& now);
+
+std::vector<AddedRowRef> LocationRowsMissing(const Setup& setup, const std::vector<AddedRowRef>& now);
+
+struct RoomRecoveryInput {
+  uint32_t floor = 0;
+  uint32_t battleFloor = 0;
+  std::function<bool(uint32_t)> floorExists;
+  std::function<bool(uint32_t, uint32_t)> entranceOk;
+  const Setup* setup = nullptr;
+  std::vector<AddedRowRef> now;
+  std::vector<std::string> storageMods;
+  std::vector<std::string> loadedMods;
+  std::string otherBlocker;
+  SafePlace fallback;
+};
+struct RoomRecovery {
+  enum class Kind {
+    None,
+    ReinstallOnly,
+    Recover,
+  } kind = Kind::None;
+  uint32_t floor = 0;
+  std::string modId, modName;
+  std::string what;
+  std::string why;
+  SafePlace target;
+  bool recorded = false;
+};
+RoomRecovery PlanRoomRecovery(const RoomRecoveryInput& in);
 
 bool AddPlace(Setup& setup, const ModUse& place, const std::vector<AddedRowRef>& rows,
               const std::vector<std::pair<std::string, std::string>>& rooms, const std::string& when);

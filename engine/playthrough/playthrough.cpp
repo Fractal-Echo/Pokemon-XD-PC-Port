@@ -477,6 +477,9 @@ std::string ToJson(const Setup& s) {
     }
     out += "\n  },\n";
   }
+  if (s.safeReturn.Valid()) {
+    out += "  \"safe_return\": {\"floor\": " + std::to_string(s.safeReturn.floor) + ", \"entrance\": " + std::to_string(s.safeReturn.entrance) + "},\n";
+  }
   if (!s.extRequired.empty()) {
     out += "  \"ext_required\": [";
     for (size_t i = 0; i < s.extRequired.size(); i++) out += (i > 0 ? ", " : "") + Quote(s.extRequired[i]);
@@ -650,6 +653,11 @@ bool FromJson(std::string_view text, Setup& out, std::string& error) {
     }
   }
   out.extRequired = Texts(root, "ext_required");
+  const auto safe = root.fields.find("safe_return");
+  if (safe != root.fields.end() && safe->second.kind == Value::Kind::Object) {
+    out.safeReturn.floor = Number(safe->second, "floor");
+    out.safeReturn.entrance = Number(safe->second, "entrance");
+  }
   const auto won = root.fields.find("battles_won");
   if (won != root.fields.end() && won->second.kind == Value::Kind::Array) {
     out.battlesWonKept = true;
@@ -880,6 +888,106 @@ BoundCheck CheckBound(const Setup& setup, const std::vector<AddedRowRef>& now) {
   BoundCheck check;
   check.plan = mods::PlanRemap(saved, current);
   return check;
+}
+
+namespace {
+bool SameRoom(const AddedRowRef& saved, const AddedRowRef& n) {
+  if (n.table != saved.table) return false;
+  if (!saved.label.empty() && !n.label.empty()) return saved.label == n.label;
+  return Lower(n.mod) == Lower(saved.mod) && n.name == saved.name;
+}
+bool RowThere(const AddedRowRef& saved, const std::vector<AddedRowRef>& now) {
+  return std::any_of(now.begin(), now.end(), [&](const AddedRowRef& n) { return SameRoom(saved, n); });
+}
+bool ModHasRows(const std::string& mod, const std::vector<AddedRowRef>& now) {
+  return std::any_of(now.begin(), now.end(), [&](const AddedRowRef& n) { return Lower(n.mod) == Lower(mod); });
+}
+}
+
+std::vector<AddedRowRef> LocationRowsMissing(const Setup& setup, const std::vector<AddedRowRef>& now) {
+  std::vector<AddedRowRef> out;
+  for (const AddedRowRef& r : setup.addedRows) {
+    if (r.table == "floordata" && !RowThere(r, now)) out.push_back(r);
+    else if (r.table == "flag_data" && !ModHasRows(r.mod, now)) out.push_back(r);
+  }
+  return out;
+}
+
+RoomRecovery PlanRoomRecovery(const RoomRecoveryInput& in) {
+  RoomRecovery out;
+  const auto missing = [&](uint32_t floor, const AddedRowRef** saved) {
+    *saved = nullptr;
+    if (floor == 0) return false;
+    if (in.setup != nullptr) {
+      for (const AddedRowRef& r : in.setup->addedRows) {
+        if (r.table == "floordata" && r.id == floor) *saved = &r;
+      }
+    }
+    if (*saved != nullptr) {
+      for (const AddedRowRef& n : in.now) {
+        if (n.table == "floordata" && n.id == floor) return !SameRoom(**saved, n);
+      }
+      return true;
+    }
+    return !in.floorExists(floor);
+  };
+  const AddedRowRef* saved = nullptr;
+  const AddedRowRef* savedBattle = nullptr;
+  const bool here = missing(in.floor, &saved);
+  const bool battle = missing(in.battleFloor, &savedBattle);
+  if (!here && !battle) return out;
+  out.floor = here ? in.floor : in.battleFloor;
+  const AddedRowRef* owner = here ? saved : savedBattle;
+  if (owner != nullptr) {
+    out.modId = owner->mod;
+    if (in.setup != nullptr) {
+      for (const ModUse& m : in.setup->mods) {
+        if (Lower(m.id) == Lower(owner->mod) && !m.name.empty()) out.modName = m.name;
+      }
+    }
+  } else {
+    std::vector<std::string> absent;
+    for (const std::string& id : in.storageMods) {
+      if (std::none_of(in.loadedMods.begin(), in.loadedMods.end(), [&](const std::string& l) { return Lower(l) == Lower(id); })) absent.push_back(id);
+    }
+    if (absent.size() == 1) out.modId = absent.front();
+  }
+  if (out.modName.empty()) out.modName = out.modId;
+  out.what = out.modName.empty() ? "room number " + std::to_string(out.floor) : "the mod \"" + out.modName + "\"";
+  out.kind = RoomRecovery::Kind::ReinstallOnly;
+  if (!in.otherBlocker.empty()) {
+    out.why = in.otherBlocker;
+    return out;
+  }
+  if (in.setup != nullptr) {
+    Setup rest = *in.setup;
+    const std::vector<AddedRowRef> location = LocationRowsMissing(rest, in.now);
+    rest.addedRows.erase(std::remove_if(rest.addedRows.begin(), rest.addedRows.end(),
+                                        [&](const AddedRowRef& r) { return std::find(location.begin(), location.end(), r) != location.end(); }),
+                         rest.addedRows.end());
+    const BoundCheck check = CheckBound(rest, in.now);
+    if (check.plan.Refused()) {
+      out.why = "rows besides the room are missing: " + (check.plan.problems.empty() ? std::string("(none named)") : check.plan.problems.front());
+      return out;
+    }
+  }
+  const auto original = [&](const SafePlace& p) {
+    if (!p.Valid() || !in.floorExists(p.floor) || !in.entranceOk(p.floor, p.entrance)) return false;
+    return std::none_of(in.now.begin(), in.now.end(), [&](const AddedRowRef& n) { return n.table == "floordata" && n.id == p.floor; });
+  };
+  if (in.setup != nullptr && original(in.setup->safeReturn)) {
+    out.target = in.setup->safeReturn;
+    out.recorded = true;
+    out.why = "the last original entrance the playthrough recorded";
+  } else if (original(in.fallback)) {
+    out.target = in.fallback;
+    out.why = in.setup != nullptr && in.setup->safeReturn.Valid() ? "the recorded entrance is not usable now: the game's safe place" : "nothing recorded: the game's safe place";
+  } else {
+    out.why = "no original place with a usable entrance";
+    return out;
+  }
+  out.kind = RoomRecovery::Kind::Recover;
+  return out;
 }
 
 std::vector<std::string> WorldModIds(const Setup& setup) {

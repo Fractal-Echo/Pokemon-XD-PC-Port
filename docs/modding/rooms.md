@@ -177,7 +177,7 @@ keeps the old rule: it can not share a room with anybody.
 
 ## Saves and changed rooms
 
-From 0.9.15, adding another place before yours in the load order can move a floor without moving the player to another room. Keep the mod ID and the room key unchanged across updates. The setup file records a [room label](labels.md#rooms) and the archive group used by the room's people. The game backs up the card save before changing stored numbers. A missing room is reported before play.
+From 0.9.15, adding another place before yours in the load order can move a floor without moving the player to another room. Keep the mod ID and the room key unchanged across updates. The setup file records a [room label](labels.md#rooms) and the archive group used by the room's people. The game backs up the card save before changing stored numbers. A missing room is reported before play (see [A room whose mod is gone](#a-room-whose-mod-is-gone)).
 
 To test, save inside your room, enable another place that loads first and choose CONTINUE. Verify the room, its people and the previous exit. A setup made before room labels can still match the same mod ID and room key in `added_rows`. Keep the setup file with the save.
 
@@ -185,3 +185,19 @@ The playthrough's setup file (next to the save) keeps a number for each room a m
 CONTINUE and a room's files are not the ones the save was made with, the game says so in plain words and asks: keep playing (the setup
 file then holds today's recipes) or quit. Your hero may stand inside what is now a wall, so make a copy of the save before you change a
 room that a save is inside of.
+
+## A room whose mod is gone
+
+A player may save inside one of your rooms, then take your mod out (or switch it off) and press CONTINUE. The game never loads such a save: before anything
+loads it says, in the game's own message window, that the save was made in a place a mod added and that the mod is not on now. It names the mod when the
+setup file (or, on an older card without one, the save extension's mod storage) knows it, otherwise the room number. This needs nothing from your mod, and
+it works for every place mod.
+
+- **Only the room is in the way** (the save holds none of your Pokemon, moves or items): the player may choose **Return to safety** or **Go back** (switch the mod
+  on again). Return to safety continues from the last room of the original game the player used before going into a mod's rooms (the port records it with
+  every save in the setup file as `safe_return`, also when one mod's room leads into another's); with no record (an older card) it continues at the entrance of
+  the Pokemon HQ Lab. The game uses that entrance's own spawn point and facing, never the coordinates of your room, and never a room of another mod at the old number.
+- **Anything else is in the way** (your species, moves or items are in the save, or no safe place can be found): only the message, then back to the title menu.
+- Nothing on the card or in the setup file is changed until the player saves. Your rows, your numbers (`mod_data`) and the storage your scripts kept
+  (`store_put`) stay in the files, so switching the mod on again later brings everything back. A save made in a room of the plain game loads as usual without your mod.
+- A room that a loaded mod gives to another label is treated as missing as well: the old number never leads into another mod's room.

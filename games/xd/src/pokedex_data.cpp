@@ -165,20 +165,27 @@ void ClearLookPinsChanged() { sPinsChanged = false; }
 
 std::string TypeNameOf(uint8_t id) { return TypeName(id); }
 
+static int CtrlArgBytes(uint8_t code) {
+  switch (code) {
+    case 7: case 9: case 56: case 82: case 83: case 84: case 91: case 92: return 1;
+    case 8: return 4;
+  }
+  return 0;
+}
 std::string MoveDescriptionOf(uint16_t move) {
   void* p = wazaDataBiosGetPtr(move);
   if (p == nullptr) return std::string();
   const u16* c = GSmsgGetGSchar(wazaDataBiosGetDoc(static_cast<u8*>(p)));
   std::string out;
-  bool swapped = false;
-  for (int i = 0; c != nullptr && i < 400; i++) {
-    uint32_t u = c[i];
+  const auto byteAt = [&](size_t i) -> uint8_t { return (i & 1) ? static_cast<uint8_t>(c[i / 2] >> 8) : static_cast<uint8_t>(c[i / 2] & 0xFF); };
+  for (size_t i = 0; c != nullptr && i + 1 < 4000;) {
+    uint32_t u = byteAt(i) | static_cast<uint32_t>(byteAt(i + 1)) << 8;
+    i += 2;
     if (u == 0xFFFF) {
-      swapped = !swapped;
+      i += 1 + CtrlArgBytes(byteAt(i));
       out += ' ';
       continue;
     }
-    if (swapped) u = ((u & 0xFFu) << 8) | (u >> 8);
     if (u == 0) break;
     if (u == 0x201C || u == 0x201D) u = '"';
     if (u == 0x2019 || u == 0x2018) u = 0x27;

@@ -273,6 +273,7 @@ uses Rayquaza's normal appearance and stats so you can test the trigger before a
 - Run `xd_mod_check <mod folder> --disc <disc image> --strict`. Test with and without the stone, then with
   the Mega rule disabled. For a move-triggered species, also try the move alone and both triggers together.
   Look for `custom Mega` at load and the species row change in the battle log. A checker pass cannot verify animations.
+- A second form after the Mega (Mega Rayquaza to your own Ultimate form): see [special-actions.md](special-actions.md).
 
 ## Its own cry
 ```json

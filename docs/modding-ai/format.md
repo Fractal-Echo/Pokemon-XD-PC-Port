@@ -231,4 +231,4 @@ If the tools are not available, tell the player that you cannot verify names and
 
 ## Battle Sim rows
 
-Edit or add `deckdata_virtual` with `"text":{"title":"...", "explanation1":"...", "explanation2":"..."}`. Use `copy` on additions. All menus use the row. Up to 64 additions appear before Exit in the tutorial list. No new inventory item. See [the example](../modding/change-data.md#battle-sim-titles-and-explanations).
+Edit or add `deckdata_virtual` with `"text":{"title":"...", "explanation1":"...", "explanation2":"..."}`. Use `copy` on additions. All menus use the row. Up to 64 additions appear before Exit in the tutorial list. No new inventory item. `"text"` works on an edited row (`"#56"`) and an added one. Completion: field `flag` (0x1C, a `flag_data` row number = story flag set when the lesson is finished) takes a number, a flag name (`--names flag`) or a mod flag key from `add.flags`; a `copy` keeps the source's flag (shared completion) unless `flag` is set, nothing is auto-made. Look at one row: `--show deckdata_virtual "#56"` (table then `#row`, never a field name). See [the example](../modding/change-data.md#battle-sim-titles-and-explanations).

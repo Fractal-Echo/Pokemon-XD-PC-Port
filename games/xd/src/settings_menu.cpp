@@ -4114,7 +4114,16 @@ bool qCarryOn = false;
 float qAge = 0.f;
 std::chrono::steady_clock::time_point qLast{};
 void QOpen(void*) { qCursor = 1, qCarryOn = false, qAge = 0.f, qLast = {}; }
-void QClose(void*) { xd::pt::ContinueAnswer(qCarryOn); }
+std::string qRoomText;
+void QClose(void*) {
+  if (!qRoomText.empty()) {
+    const bool yes = qCarryOn;
+    qRoomText.clear();
+    xd::pt::RoomAnswer(yes);
+    return;
+  }
+  xd::pt::ContinueAnswer(qCarryOn);
+}
 
 bool DrawFrame(ImDrawList* dl, const Screen& sc, s32 menu, int first, int last, float dx, float dy) {
   for (int i = first; i <= last; i++) {
@@ -4138,9 +4147,10 @@ std::vector<std::string> QuestionLines(float& scale, float& pitch) {
       const int more = static_cast<int>(problems.size() - keep);
       list += keep > 0 ? "; " + Fmt(Tr("and %d more"), more) : Fmt(Tr("%d more"), more);
     }
-    const std::string text = Fmt(Tr("This save was started with mods that are missing or changed: %s. Carry on without them? (It can "
-                                    "change the game.)"),
-                                 list.c_str());
+    const std::string text = !qRoomText.empty() ? qRoomText
+                             : Fmt(Tr("This save was started with mods that are missing or changed: %s. Carry on without them? (It can "
+                                      "change the game.)"),
+                                   list.c_str());
     scale = 1.f, pitch = 28.f;
     std::vector<std::string> lines = Wrap(text, room);
     if (lines.size() <= 4) return lines;
@@ -6156,6 +6166,31 @@ bool PortXD_OpenContinueRefusal(const std::string& head, const std::string& red,
   }
   ng::sRefusal = {head, red, soft, who};
   return PortMenu_Open(&ng::kRefusalPage);
+}
+bool PortXD_OpenRoomQuestion(const std::string& text, bool offerSafe) {
+  if (realq::Real()) {
+    xd::realwin::Queue("continue question (room is gone)", realq::TitleUp, [text, offerSafe] {
+      realq::HideTitle(true);
+      int r = -1;
+      if (offerSafe) {
+        r = xd::realwin::Choose(realq::Win::Menu, text, {Tr("Return to safety"), Tr("Go back")}, 0, true, true);
+      } else {
+        xd::realwin::Say(realq::Win::Menu, text);
+      }
+      realq::HideTitle(false, r == 0);
+      xd::pt::RoomAnswer(r == 0);
+    }, true);
+    return true;
+  }
+  if (offerSafe) {
+    std::string one = text;
+    for (size_t at; (at = one.find('\f')) != std::string::npos;) one.replace(at, 1, " ");
+    ng::qRoomText = one + " " + Tr("Return to safety") + "?";
+    return PortMenu_Open(&ng::kQuestionPage);
+  }
+  const size_t cut = text.find('\f');
+  const std::string head = cut == std::string::npos ? text : text.substr(0, cut);
+  return PortXD_OpenContinueRefusal(head, cut == std::string::npos ? std::string() : text.substr(cut + 1), Tr("Your save is safe and unchanged."), std::string());
 }
 bool PortXD_OpenEngineQuestion() {
   if (realq::Real()) {

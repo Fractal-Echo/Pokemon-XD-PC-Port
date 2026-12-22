@@ -4,6 +4,7 @@
 #include "script_ext.h"
 
 #include "xd_save_ext.h"
+#include <saveext.h>
 #include "xd_ui.h"
 
 #include <imgui.h>
@@ -243,6 +244,31 @@ bool LoadSection(const uint8_t* d, size_t n, uint16_t version) {
 }
 
 void ResetSection() { sStore.clear(); }
+
+std::vector<std::string> ModNamesOf(const uint8_t* d, size_t n) {
+  std::vector<std::string> names;
+  Reader r{d, n};
+  const uint32_t mods = r.U(4);
+  for (uint32_t m = 0; r.ok && m < mods; m++) {
+    names.push_back(r.Str());
+    const uint32_t ncol = r.U(4);
+    for (uint32_t c = 0; r.ok && c < ncol; c++) {
+      r.Str();
+      const uint32_t nrec = r.U(4);
+      for (uint32_t k = 0; r.ok && k < nrec; k++) {
+        r.Str();
+        const uint32_t nf = r.U(2);
+        for (uint32_t f = 0; r.ok && f < nf; f++) {
+          r.Str();
+          if (r.U(1) == 1) r.Str();
+          else r.U(4), r.U(4);
+        }
+      }
+    }
+  }
+  if (!r.ok) names.clear();
+  return names;
+}
 
 bool CollectionArg(const std::vector<Value>& a, size_t i, std::string& out) {
   if (a.size() <= i || a[i].kind != Value::Kind::String || !GoodName(a[i].text)) return false;
@@ -1427,4 +1453,14 @@ void RegisterApis(engine::script::Host& host) {
   host.SetApi("item_count", ApiItemCount);
 }
 
+}
+
+namespace xd::scriptstore {
+std::vector<std::string> ModsInExtensionFile(const std::vector<uint8_t>& ext) {
+  engine::saveext::File file;
+  if (ext.empty() || engine::saveext::Decode(ext.data(), ext.size(), file) != engine::saveext::Decoded::Ok) return {};
+  const engine::saveext::Section* s = file.Find("modstore");
+  if (s == nullptr || s->version != 1) return {};
+  return ModNamesOf(s->data.data(), s->data.size());
+}
 }

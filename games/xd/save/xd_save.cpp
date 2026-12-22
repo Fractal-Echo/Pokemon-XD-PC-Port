@@ -224,6 +224,7 @@ void Reparse(Save& out, ReadReport& report) {
   }
   if (const uint8_t* h = out.SectionData(2)) {
     const size_t size = 0x978;
+    out.battleResumeFloorId = Read16(h + 0x95A, order);
     out.trainerName = ReadString(h + kHeroName, 11, order);
     out.trainerOtId = Read32(h + kHeroRnd, order);
     out.trainerGender = h[kHeroSex];

@@ -3,6 +3,7 @@
 
 #include "data/xd_battle_defs.h"
 #include "xd_forms.h"
+#include "xd_zmoves.h"
 #include "xd_gen_rules.h"
 #include "xd_gen4_abilities.h"
 #include "xd_gen4_xg.h"
@@ -1024,6 +1025,7 @@ void Load(const em::LoadResult& result, const std::vector<em::ModFolder>& found,
   sLoaded = false; sDigest = 0; sDefs = xb::Defs(); sMoves.clear(); sMessages.clear(); sBlockScript.clear(); sFreeScript = 0; sInstalled = false; sRules = nullptr;
   std::memset(sAbility, 0, sizeof sAbility);
   std::memset(sScripts, 0, sizeof sScripts);
+  xd::z::ResetActions();
   engine::script::Names names = xd::scripts::BuildNames(result);
   const xb::Resolver resolve = [&](const std::string& cat, const std::string& name, int64_t& v) { return names.Find(cat, name, v); };
   bool any = false;
@@ -1052,6 +1054,11 @@ void Load(const em::LoadResult& result, const std::vector<em::ModFolder>& found,
         if (file.rel.size() < 5 || file.rel.substr(file.rel.size() - 5) != ".json") continue;
         std::ifstream in(file.path, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (file.rel == "special_actions.json") {
+          std::string error;
+          if (!xd::z::LoadActions(text, resolve, error)) problems.push_back(m.id + "/battle/" + file.rel + ": " + error);
+          continue;
+        }
         xb::ParseFile(m.id, "battle/" + file.rel, text, resolve, sDefs);
         any = true;
       }
@@ -1708,6 +1715,8 @@ uint8_t Accuracy(uint16_t waza, uint8_t avg) {
     cx.holder = atk; cx.other = def; cx.move = waza;
     if (const xb::AbilityDef* d = AbilityOf(def)) for (const auto& r : d->accuracyAgainst) if (r.accuracy >= 0 && All(r.when, Cx{def, atk, waza, 0}) && avg > r.accuracy) avg = static_cast<uint8_t>(r.accuracy);
     if (const xb::AbilityDef* a = AbilityOf(atk)) for (const auto& r : a->accuracyDealt) if (All(r.when, cx)) avg = static_cast<uint8_t>(std::min(100, avg * r.percent / 100));
+    if (const xb::AbilityDef* a = AbilityOf(atk)) for (const auto& s : a->statMods) if (s.stat == 6 && All(s.when, cx)) avg = static_cast<uint8_t>(std::min(100, avg * s.percent / 100));
+    if (const xb::AbilityDef* d = AbilityOf(def)) { Cx dx; dx.holder = def; dx.other = atk; dx.move = waza; for (const auto& s : d->statMods) if (s.stat == 7 && All(s.when, dx)) avg = static_cast<uint8_t>(std::max(1, std::min(100, avg * 100 / s.percent))); }
   }
   const auto it = sMoves.find(waza);
   if (it == sMoves.end() || it->second->accuracy.empty() || avg == 0) return avg;
@@ -2120,6 +2129,7 @@ int64_t VanishDonorOf(uint16_t waza) {
   return wazaDB_GetSeqId(static_cast<uint16_t>(it->second->chargeDonor)) == wazaDB_GetSeqId(19) ? it->second->chargeDonor : 0;
 }
 
+bool IgnoresBurn(void* attacker) { const xb::AbilityDef* a = sLoaded ? AbilityOf(attacker) : nullptr; return a != nullptr && a->ignoreBurn; }
 bool IgnoresSubstitute(void* attacker, uint16_t move = 0) {
   if (move != 0 && xd::rulegen::AtLeast(6) && wazaDB_GetBouon(move) != 0) {
     static int told = 0;
@@ -3270,6 +3280,16 @@ int VanishKindOf(uint16_t waza) {
   return it == 91 ? 0x20 : it == 291 ? 0x21 : it != 0 ? 0x1F : 0;
 }
 struct VanishHookInstaller { VanishHookInstaller() { PortXD_VanishKind = &VanishKindOf; } } sVanishHookInstaller;
+}
+extern "C" uint8_t (*PortXD_BurnHalves)(void* attacker, uint16_t waza);
+namespace {
+uint8_t BurnHalvesFor(void* attacker, uint16_t waza) {
+  const bool ignore = xd::modbattle::IgnoresBurn(attacker);
+  static int told = 0;
+  if (told++ < 8) std::fprintf(stderr, "[mod battle] burn: move %u, %s\n", static_cast<unsigned>(waza), ignore ? "its ability ignore_burn: the burn does not halve the damage" : "the burn halves the damage");
+  return ignore ? 0 : 1;
+}
+struct BurnHookInstaller { BurnHookInstaller() { PortXD_BurnHalves = &BurnHalvesFor; } } sBurnHookInstaller;
 }
 extern "C" int (*PortXD_IgnoresSubstitute)(void* attacker, void* target, uint16_t waza);
 namespace {

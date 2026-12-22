@@ -94,6 +94,8 @@ bool RestartForRoom(bool gen4, bool gen4Rules, const std::string& ruleSet = "", 
 
 const std::vector<std::string>& ContinueProblems();
 void ContinueAnswer(bool carryOn);
+void RoomAnswer(bool returnToSafety);
+bool RoomWatch();
 void ContinueGoOn();
 bool EngineQuestionPossible();
 engine::playthrough::Engine EngineQuestionSave();
@@ -122,6 +124,7 @@ bool PortXD_OpenSavePicker();
 bool PortXD_OpenContinueQuestion();
 bool PortXD_ContinueNoteReal(const std::string& text);
 bool PortXD_OpenContinueRefusal(const std::string& head, const std::string& red, const std::string& soft, const std::string& who);
+bool PortXD_OpenRoomQuestion(const std::string& text, bool offerSafe);
 bool PortXD_OpenEngineQuestion();
 bool PortXD_ShowRuleMessage(const std::string& text);
 void PortXD_ShowNote(const std::string& text, float seconds);

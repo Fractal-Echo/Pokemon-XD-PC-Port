@@ -437,17 +437,15 @@ std::string message(const std::vector<Bank>& banks, uint32_t key) {
       if (k == sub) {
         const uint32_t at = be32(b.data + 0x10 + mid * 8 + 4);
         std::string out;
-        bool swapped = false;
-        for (size_t i = 0; i < 256; i++) {
-          if (b.size != 0 && at + i * 2 + 2 > b.size) break;
-          const uint8_t* p = b.data + at + i * 2;
-          uint16_t ch = be16(p);
+        for (size_t p = at; p + 2 <= (b.size != 0 ? b.size : static_cast<size_t>(-1)) && p < at + 4000;) {
+          uint16_t ch = be16(b.data + p);
+          p += 2;
           if (ch == 0xFFFF) {
-            swapped = !swapped;
+            if (b.size != 0 && p >= b.size) break;
+            p += 1 + ctrl_arg_bytes(b.data[p]);
             if (!out.empty() && out.back() != ' ') out.push_back(' ');
             continue;
           }
-          if (swapped) ch = static_cast<uint16_t>((ch << 8) | (ch >> 8));
           if (ch == 0) break;
           if (ch < 0x20) ch = ' ';
           if (ch == ' ' && (out.empty() || out.back() == ' ')) continue;
@@ -1240,6 +1238,7 @@ bool BuildDataCatalog(const em::EntryReader& read, em::DataCatalog& out, std::st
       t.addFirstId = t.count + sFlagRowsTaken;
       t.addStart = {0xC1, 0, 0, 0, 0, 0};
       t.addKeys = {{"bits", 0, 0x3F, 0, 1, 16}};
+      t.keyNames = "flag";
     } else if (t.name == "floordata") {
       t.addable = true;
       t.addMax = 32;
@@ -1273,6 +1272,13 @@ bool BuildDataCatalog(const em::EntryReader& read, em::DataCatalog& out, std::st
       trainer.name = "enemyTrainer";
       trainer.offset = 0x0E;
       t.fields.push_back(trainer);
+      em::DataField done;
+      done.name = "flag";
+      done.size = 4;
+      done.offset = 0x1C;
+      done.values = "flag";
+      done.note = "the story flag (flag_data row) the game switches on when the lesson is finished: a number, a flag name, or the name of a flag your mod adds under \"add\": { \"flags\": ... }. A copied lesson keeps the copied row's flag, so give each lesson its own.";
+      t.fields.push_back(done);
       t.addable = true;
       t.addMax = 64;
       t.editText = true;

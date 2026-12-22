@@ -135,3 +135,14 @@ extern "C" uintptr_t msgctrlFont(void* ctrl) {
   }
   return PortXD_RealMsgctrlFont(ctrl);
 }
+
+extern "C" int32_t GScharCmp(const char16_t* a, const char16_t* b);
+extern "C" int32_t PortXD_EvoNameCmp(const char16_t* nickname, const char16_t* name) {
+  int32_t r = GScharCmp(nickname, name);
+  if (r == 0 || nickname == nullptr || name == nullptr) return r;
+  size_t n = 0, m = 0;
+  while (n <= kGameLetters && nickname[n] != 0) n++;
+  while (m < 40 && name[m] != 0) m++;
+  if (n == kGameLetters && m > kGameLetters && std::memcmp(nickname, name, kGameLetters * sizeof(char16_t)) == 0) return 0;
+  return r;
+}

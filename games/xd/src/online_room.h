@@ -147,7 +147,8 @@ Capabilities AfterRoomRestart(const Capabilities& mine, const RoomRules& rules);
 std::vector<std::string> NotCuredByRestart(const Capabilities& room, const RoomRules& rules, const Capabilities& after);
 std::string VersionLabel(const Capabilities& c);
 
-int ActionNumbers(const std::string& text);
+int ActionNumbers(const std::string& text, bool offlineReplay = false);
+int RoomActionWidth(int count, size_t numbers);
 
 uint64_t Fnv64(const void* data, size_t size, uint64_t seed = 1469598103934665603ull);
 std::string Hex(uint64_t v);

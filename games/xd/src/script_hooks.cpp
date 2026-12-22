@@ -9,6 +9,7 @@
 #include "xd_added_rows.h"
 #include "xd_pc_boxes.h"
 #include "xd_forms.h"
+#include "xd_zmoves.h"
 #include "xd_gen4_abilities.h"
 #include "xd_mod_battle.h"
 #include "xd_pokedex.h"
@@ -2025,7 +2026,10 @@ uint32_t PortXD_FlowOneTurnPost(void* action) {
   const bool listening = sHost && sHost->HasHandlers(kHookTurnEnd);
   const bool over = listening && fightGetFightResultId() != 0;
   const uint32_t r = fightActionFlowOneTurnPost(action);
-  if (r) xd::modbattle::FinishStatuses(false);
+  if (r) {
+    xd::modbattle::FinishStatuses(false);
+    xd::z::EndTurn();
+  }
   PortXD_OnlineTurnEnd();
   PortXD_BattleReplayTurnEnd();
   if (listening && !over) {

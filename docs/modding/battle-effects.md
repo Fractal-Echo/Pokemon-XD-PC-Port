@@ -150,7 +150,8 @@ One text or a list (all must be true). `"!"` in front turns it round (`"!contact
 | `switch_out` | it goes back (the heal has no picture) |
 | `before_move` | its move is about to start (`set_type`: Protean) |
 | `damage_dealt`, `damage_taken` | `{"when": ..., "mult": 1.3}` rules on the damage it deals / takes |
-| `stat_mods` | `{"stat": "atk", "mult": 2}`: atk spa (its damage), def spd (damage it takes), spe (its speed). Attack and Defense are done as damage factors, not as the stat itself |
+| `stat_mods` | `{"stat": "atk", "mult": 2, "when": "has_status"}`: atk spa (its damage), def spd (damage it takes), spe (its speed), acc (the accuracy of its own moves), eva (the accuracy of moves aimed at it). Stat names: `atk def spe spa spd acc eva`, or `attack defense speed sp_attack sp_defense accuracy evasion`. Attack and Defense are done as damage factors, not as the stat itself. The optional `"when"` is any test below, asked about the **owner** (`has_status`, `user_status:burn`, `weather:sun`, `hp_below_third` ...); a list means all of them |
+| `ignore_burn` | `true`: the owner's own burn does not halve its physical moves (Guts). Without it a mod ability that raises Attack while burned still has the burn halving on top |
 | `absorb` | `{"type": "Grass", "stat": "atk", "stages": 1}` or `{"type": "Water", "heal": 25}`: a damaging move of that type does nothing to it, and it gains |
 | `acts_as` | `"Clear Body"`: for every check the **game itself** makes (Clear Body, Levitate, Static, Intimidate, Shed Skin ...) this ability counts as that one of the game's. This is the way to copy a game ability and add to it |
 | `stat_drop_block` | stats foes cannot lower (`["all"]`, or `["atk"]`). Works for the **extra effects** of moves (the 10 percent Attack drop); a move or ability that lowers a stat for certain (Leer, Intimidate) is stopped by `"acts_as": "Clear Body"` instead |
@@ -183,6 +184,26 @@ One text or a list (all must be true). `"!"` in front turns it round (`"!contact
 | `half_hp` | a list of blocks that run when a hit takes its owner to half HP or less (it did not faint). `{"switch_out": "user"}` sends the owner back at the END of the move that hurt it (Baton Pass's own switch-out script, where U-turn's runs; Wimp Out / Emergency Exit). Seen to trigger and never to stop the battle; a wild Pokémon with it runs away from the battle (the game's own Teleport ending) |
 | `dancer` | `["Swords Dance", "Dragon Dance"]`: right after another Pokemon uses one of these moves, the first owner of this ability among the others uses the same move at once (its own message, PP line and effects; no turn is used) (Dancer) |
 | `type_by_item` | `[{"item": "Fire Memory", "type": "Fire"}]`: its type follows the item it holds (RKS System). An item the game does not have is left out |
+
+### Abilities that depend on the owner's status (Marvel Scale, Guts)
+
+`stat_mods` can be switched on by the owner's own state, so a "stronger while it has a status problem" ability is written with `"when": "has_status"`
+(any of sleep, poison, burn, paralysis, freeze). For one status only use `user_status:burn` (`poison paralysis burn freeze sleep`); `"!has_status"` is "no status problem".
+
+```json
+{ "abilities": {
+    "Marvel Scale": { "id": 63, "override": true, "text": "Defense is x1.5 with a status problem.",
+        "stat_mods": [ { "stat": "def", "mult": 1.5, "when": "has_status" } ] },
+    "Guts": { "id": 62, "override": true, "text": "Attack is x1.5 with a status problem; a burn does not halve it.",
+        "stat_mods": [ { "stat": "atk", "mult": 1.5, "when": "has_status" } ], "ignore_burn": true },
+    "Marvel Wall": { "text": "Sp. Def is x1.5 while burned.",
+        "stat_mods": [ { "stat": "sp_defense", "mult": 1.5, "when": "user_status:burn" } ] }
+} }
+```
+
+Any stat works the same way: `def` / `spd` make the damage it takes smaller, `atk` / `spa` make its own damage bigger (physical or special moves only, as the stat says),
+`spe` its Speed, `acc` / `eva` the accuracy. Use `"ignore_burn": true` on an Attack ability so its owner is not halved by a burn it has on purpose (Guts, Flame Orb users).
+In online battles nothing extra is needed: both players have the same mod, and the mod's checksum already covers these keys.
 
 ## Two-turn moves
 

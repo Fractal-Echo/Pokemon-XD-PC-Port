@@ -174,6 +174,7 @@ struct AbilityDef {
   bool strongWind = false;
   bool illusion = false;
   bool parentalBond = false;
+  bool ignoreBurn = false;
   bool infiltrator = false;
   std::vector<Block> berryEaten;
   std::vector<Block> halfHp;

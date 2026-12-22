@@ -484,6 +484,89 @@ int main(int argc, char** argv) {
     check(ep::FromJson("{\"format\": 1, \"engine\": \"faithful\", \"mods\": []}", back, err) && back.modData.empty(), "mod data: a file without it has none");
   }
 
+  {
+    const auto row = [](const std::string& mod, const std::string& table, const std::string& name, uint32_t id, const std::string& label) {
+      ep::AddedRowRef r;
+      r.mod = mod, r.table = table, r.name = name, r.id = id, r.label = label;
+      return r;
+    };
+    const ep::AddedRowRef grove = row("sanctuary", "floordata", "quiet_grove", 4002, "room:sanctuary/quiet_grove");
+    const ep::AddedRowRef flag = row("sanctuary", "flag_data", "met_keeper", 900, "flag:sanctuary/met_keeper");
+    const ep::AddedRowRef species = row("sanctuary", "pokemon_data", "keeper", 500, "species:sanctuary/keeper");
+    ep::Setup setup;
+    setup.mods = {{"sanctuary", "Orre Sanctuary", "1.0", em::Applies::Place}};
+    setup.addedRows = {grove, flag};
+    ep::RoomRecoveryInput in;
+    in.floor = 4002;
+    in.floorExists = [](uint32_t f) { return f < 1000; };
+    in.entranceOk = [](uint32_t f, uint32_t e) { return f == 0x8D && e < 3; };
+    in.fallback = {0x8D, 0};
+    in.setup = &setup;
+    ep::RoomRecovery r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::Recover && r.modName == "Orre Sanctuary" && r.what == "the mod \"Orre Sanctuary\"" &&
+              r.target == ep::SafePlace{0x8D, 0} && !r.recorded,
+          "room recovery: the only blocker is the room -> recover, the mod is named, the game's safe place is the target");
+    setup.safeReturn = {0x8D, 2};
+    r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::Recover && r.recorded && r.target == ep::SafePlace{0x8D, 2}, "room recovery: the recorded original entrance is used first");
+    setup.safeReturn = {0x8D, 9};
+    r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::Recover && !r.recorded && r.target == ep::SafePlace{0x8D, 0}, "room recovery: a recorded entrance that does not exist is skipped");
+    setup.safeReturn = {5000, 0};
+    in.floorExists = [](uint32_t f) { return f < 1000 || f == 5000; };
+    in.entranceOk = [](uint32_t f, uint32_t e) { return (f == 0x8D || f == 5000) && e < 3; };
+    in.now = {row("other", "floordata", "yard", 5000, "room:other/yard")};
+    r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::Recover && r.target.floor == 0x8D, "room recovery: a mod's room is never the safe place");
+    in.now.clear();
+    in.floorExists = [](uint32_t f) { return f < 1000; };
+    in.entranceOk = [](uint32_t f, uint32_t e) { return f == 0x8D && e < 3; };
+    setup.safeReturn = {};
+    in.now = {grove};
+    in.floorExists = [](uint32_t f) { return f < 1000 || f == 4002; };
+    check(ep::PlanRoomRecovery(in).kind == ep::RoomRecovery::Kind::None, "room recovery: the room is there, nothing to say");
+    in.now = {row("intruder", "floordata", "cave", 4002, "room:intruder/cave")};
+    r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::Recover && r.target.floor == 0x8D, "room recovery: another mod's room at the old number counts as missing, never entered");
+    in.now.clear();
+    in.floorExists = [](uint32_t f) { return f < 1000; };
+    setup.addedRows = {grove, flag, species};
+    r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::ReinstallOnly && r.what == "the mod \"Orre Sanctuary\"", "room recovery: the mod's Pokemon are in the save -> reinstall only");
+    setup.addedRows = {grove, flag};
+    in.otherBlocker = "the save holds species past the game's tables";
+    check(ep::PlanRoomRecovery(in).kind == ep::RoomRecovery::Kind::ReinstallOnly, "room recovery: another blocker the caller found -> reinstall only");
+    in.otherBlocker.clear();
+    in.fallback = {};
+    check(ep::PlanRoomRecovery(in).kind == ep::RoomRecovery::Kind::ReinstallOnly, "room recovery: no usable original place -> reinstall only");
+    in.fallback = {0x8D, 0};
+    check(ep::LocationRowsMissing(setup, {}).size() == 2, "room recovery: the room row and the flag row of a mod that is gone are location rows");
+    check(ep::LocationRowsMissing(setup, {species}).size() == 1, "room recovery: a flag of a mod that still adds rows stays a blocker");
+    in.setup = nullptr;
+    in.storageMods = {"sanctuary"};
+    r = ep::PlanRoomRecovery(in);
+    check(r.kind == ep::RoomRecovery::Kind::Recover && r.modId == "sanctuary" && r.what == "the mod \"sanctuary\"" && !r.recorded,
+          "room recovery: no setup file -> the mod from the extension's storage, the game's safe place");
+    in.storageMods = {"sanctuary", "other"};
+    r = ep::PlanRoomRecovery(in);
+    check(r.modId.empty() && r.what == "room number 4002", "room recovery: two candidates -> only the room number is named");
+    in.storageMods = {"sanctuary"};
+    in.loadedMods = {"sanctuary"};
+    check(ep::PlanRoomRecovery(in).what == "room number 4002", "room recovery: a mod that is on is not the one that is missing");
+    in.loadedMods.clear();
+    in.floor = 0x77;
+    check(ep::PlanRoomRecovery(in).kind == ep::RoomRecovery::Kind::None, "room recovery: a save in an original room (Pyrite) has no question");
+    in.battleFloor = 4002;
+    check(ep::PlanRoomRecovery(in).kind == ep::RoomRecovery::Kind::Recover, "room recovery: a battle that resumes in the missing room counts");
+    ep::Setup kept;
+    kept.safeReturn = {141, 2};
+    ep::Setup back;
+    std::string err;
+    check(ep::FromJson(ep::ToJson(kept), back, err) && back.safeReturn == kept.safeReturn, "room recovery: the recorded entrance is written and read back");
+    check(ep::FromJson(ep::ToJson(ep::Setup()), back, err) && !back.safeReturn.Valid() && ep::ToJson(ep::Setup()).find("safe_return") == std::string::npos,
+          "room recovery: a setup with none writes none");
+  }
+
   fs::remove_all(root, ec);
   std::printf(sOk ? "playthrough_test: all passed\n" : "playthrough_test: FAILED\n");
   return sOk ? 0 : 1;

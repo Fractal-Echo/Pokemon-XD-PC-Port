@@ -89,6 +89,14 @@ hostile files). Mods should come from people the player trusts.
   number (another mod before it, another order): the numbers in the save are changed to the new ones (party, boxes, day care,
   purify chambers, Shadow list, bag, PC items; both slots; a backup of the file goes to the save backups first). A label that is not
   there: the save is refused (nothing read, nothing written). A setup file from before labels is matched by mod + table + name.
+  Exception (0.9.19): a missing `floordata` (room) row, and the `flag_data` rows of a mod none of whose rows are there, do NOT refuse the save by themselves
+  (they stay in the setup). Where the save STANDS decides: in a room that is missing (no such floor number, or the number now belongs to another label)
+  CONTINUE asks before loading, naming the mod (setup, else the save extension's `modstore` mod ids when exactly one is not on, else the room number).
+  If nothing else blocks (no missing species/move/item rows, no unknown ids) the choice is "Return to safety" / "Go back"; else only the message.
+  Return to safety = the setup's `safe_return` (`{"floor","entrance"}`: the last original-room entrance a script went through, written with each save of a
+  playthrough that has mod rooms), else the HQ Lab entrance (floor 0x8D, entrance 0). The game's own entrance spawn point and facing are used and the
+  "saved anywhere" record is switched off in memory; the card and sidecars change only when the player saves. Dormant rows, `mod_data` and `modstore` are kept.
+  No new hook and no mod.json field. Test switch: `XD_ROOM_RECOVER=safe|back`.
 - The last guard: a save with a species, move or item number past the tables' ends makes the game stop with "this save
   needs its mods".
 - `new_playthrough` mods are chosen on the New Game setup screen and stay with that save. `restart` and `any_time` mods can be

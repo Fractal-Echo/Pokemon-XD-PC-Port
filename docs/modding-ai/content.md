@@ -35,7 +35,7 @@ never shared), `preview <hdr.bin> <body.bin> -o x.wav` (a mod's two files back t
 
 ## Battle effects: new move effects, new abilities, rules for one battle
 
-Full page: [battle-effects.md](../modding/battle-effects.md). In short for an assistant:
+Full page: [battle-effects.md](../modding/battle-effects.md). Battle form changes (a second form after a Mega): [special-actions.md](special-actions.md). In short for an assistant:
 
 - A mod's `battle/*.json` holds `"moves"`, `"abilities"` and `"rule_sets"`. The move ROWS (type, power, copy of a donor move for the picture) are made in `data/*.json`
   as usual; `battle/` says what the move DOES. Names (moves, types, items) are resolved like everywhere else. Numbers: write `13` for a type when the name
@@ -47,7 +47,8 @@ Full page: [battle-effects.md](../modding/battle-effects.md). In short for an as
 - Rule sets: `level_cap`, `level_all`, `banned_items`, `inverse`, `weather`; started by the Luau call `battle_rules("name")`.
 - More blocks: `force_switch`, `terrain`, `side` (`aurora_veil`, `sticky_web`), `set_ability`, `cure_status`, `hurt_dealt`, `moody`, `stat: "best"`. Move keys: `crit`, `ignore_boosts`,
   `use_target_attack`, `defend_stat`, `first_turn_only`, `power_formula`, `protect`. Ability keys: `hit`, `hit_dealt`, `fainted`, `stat_dropped`, `any_faint`, `contrary`, `no_contact`, `convert`, `aura`,
-  `breaks_auras`, `immune_moves`, `accuracy_against`, `accuracy_dealt`, `crit_when`. Tests: `target_status:x`, `user_status:x`, `terrain:x`, `{"move_in": [...]}`, `hp_crossed_half`.
+  `breaks_auras`, `immune_moves`, `accuracy_against`, `accuracy_dealt`, `crit_when`, `ignore_burn`. Tests: `target_status:x`, `user_status:x`, `terrain:x`, `{"move_in": [...]}`, `hp_crossed_half`.
+- 0.9.19: `stat_mods` entries take `"when"` (any test, about the owner: `has_status`, `user_status:burn`, `hp_below_third` ...) and the stats `acc` / `eva` (names also `attack defense speed sp_attack sp_defense accuracy evasion`); ability key `ignore_burn: true` (the owner's burn does not halve its physical moves). Marvel Scale: `"stat_mods": [{"stat": "def", "mult": 1.5, "when": "has_status"}]`; Guts: `"stat_mods": [{"stat": "atk", "mult": 1.5, "when": "has_status"}], "ignore_burn": true`. Online: no protocol change (the mod checksum covers the keys).
 - 0.7.3: ability key `illusion` (true), `strong_wind` now turns the game's weather 6 on while the owner is out; move `charge` keys `untouchable` (a Fly-donor vanish nothing can hit: Phantom Force) and `carry` (Sky Drop)
 - 0.7.1: ability keys `unnerve`, `disable_on_hit` (percent), `poison_any_type`, `infiltrator`, `strong_wind`, `berry_eaten` (blocks), `half_hp` (blocks; `{"switch_out": "user"}` sends the owner back at the end of the move that hurt it), `type_by_item`, `dancer` (list of move names; the first other owner copies a dance move at once); move keys `needs_physical_hit` (Shell Trap), `heats_up` (Beak Blast), `type_from_user` (Multi-Attack)
   (`[{"item","type"}]`); blocks `restore_berry`, `transform` (`{foe}` in its message); a `stat` block with `"message_replaces": true` (needs `"message"`; 0.9.12) says only its own line instead of the game's "rose / fell" line, and when the stat cannot change (Mist, Clear Body, +6 / -6) the game's own reason shows and the mod's line is not said; every block "message" may hold `{name}`/`{target}` (the Pokemon the block acted on; per foe with target "foes"), `{user}` (the ability's holder / the move's user), `{foe}` (transform only); other `{words}` are a mod problem; move key `charge` (`{"donor": "<a game two-turn move>", "message": "..."}`, up to 8: the donor's script is copied with

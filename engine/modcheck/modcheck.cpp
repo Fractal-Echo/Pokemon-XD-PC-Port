@@ -427,7 +427,7 @@ struct DataSummary {
   std::set<std::string> addTables;
 };
 
-void CheckEntryBlock(Report& report, const std::string& file, const std::string& table, const Value& entries) {
+void CheckEntryBlock(const GameRules* rules, Report& report, const std::string& file, const std::string& table, const Value& entries) {
   for (const std::string& entryKey : entries.order) {
     if (entryKey.empty() || entryKey[0] == '_') continue;
     const Value& ev = entries.fields.at(entryKey);
@@ -437,7 +437,15 @@ void CheckEntryBlock(Report& report, const std::string& file, const std::string&
     }
     for (const std::string& fk : ev.order) {
       if (fk.empty() || fk[0] == '_') continue;
-      CheckFieldValue(report, file, "\"" + fk + "\" of \"" + entryKey + "\"", ev.fields.at(fk));
+      const Value& fv = ev.fields.at(fk);
+      if (fk == "text" && fv.kind == Value::Kind::Object) {
+        for (const std::string& tk : fv.order) {
+          if (tk.empty() || tk[0] == '_') continue;
+          CheckTextValue(rules, report, file, fv.fields.at(tk), "the text \"" + tk + "\" of \"" + entryKey + "\"");
+        }
+        continue;
+      }
+      CheckFieldValue(report, file, "\"" + fk + "\" of \"" + entryKey + "\"", fv);
     }
   }
 }
@@ -530,7 +538,7 @@ void CheckDataFile(const GameRules* rules, Report& report, const std::string& fi
       report.Problem("data-table", file, static_cast<int>(v.line), "\"" + key + "\" must be a { ... } block of entries, like { \"#1\": { ... } }");
       continue;
     }
-    CheckEntryBlock(report, file, key, v);
+    CheckEntryBlock(rules, report, file, key, v);
   }
 }
 

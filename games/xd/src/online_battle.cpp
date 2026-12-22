@@ -5,6 +5,7 @@
 #include "xd_ruleset_texts.h"
 #include "xd_rulesets.h"
 #include "xd_forms.h"
+#include "xd_zmoves.h"
 
 #include "i18n.h"
 
@@ -1893,8 +1894,8 @@ bool ApplyChoiceLine(void* trainer, const std::string& line, uint32_t seq, int* 
   std::vector<std::string> rest;
   for (std::string w; in >> w;) rest.push_back(w);
   const size_t numeric = rest.size() - ((!rest.empty() && rest.back() == "TO") ? 1 : 0);
-  const size_t width = count > 0 && numeric == static_cast<size_t>(count) * 9 ? 9 : 8;
-  if (numeric < static_cast<size_t>(count) * width) { Log("choice %u: the record is cut short", seq); S.dead = true; return false; }
+  const int width = xd::online::RoomActionWidth(count, numeric);
+  if (!width) { Log("choice %u: unsupported action fields in this room", seq); S.dead = true; return false; }
   for (int i = 0; i < count; i++) {
     unsigned j, kind, target, item, ibuff, mega = 0;
     int buff, banme, autoMake;
@@ -1902,6 +1903,7 @@ bool ApplyChoiceLine(void* trainer, const std::string& line, uint32_t seq, int* 
     j = static_cast<unsigned>(num(0)), kind = static_cast<unsigned>(num(1)), buff = static_cast<int>(num(2)), target = static_cast<unsigned>(num(3));
     banme = static_cast<int>(num(4)), autoMake = static_cast<int>(num(5)), item = static_cast<unsigned>(num(6)), ibuff = static_cast<unsigned>(num(7));
     if (width == 9) mega = static_cast<unsigned>(num(8));
+    if (mega > 1 || j > 1) { Log("choice %u: unsupported action", seq); S.dead = true; return false; }
     void* fop = fightTrainerGetValidFightOutPokemonPtr(trainer, static_cast<uint16_t>(j));
     if (!fop) { Log("no Pokemon %u to give an action to", j); S.dead = true; return false; }
     fightOutPokemonInitFightActionBuff(fop);
@@ -3058,6 +3060,8 @@ bool TrainerIsAi(void* trainer) {
 int TrainerSide(void* trainer) { return fightTargetIsHostSide(trainer, fightFloor_GetFightType(nullptr)) != 0 ? 0 : 1; }
 
 std::string DescribeActions(void* trainer) {
+  std::vector<int> requests;
+  bool extended = false;
   std::vector<std::string> recList;
   std::vector<int> megaList;
   bool anyMega = false;
@@ -3087,6 +3091,9 @@ std::string DescribeActions(void* trainer) {
     std::ostringstream one;
     one << ' ' << j << ' ' << kind << ' ' << buff << ' ' << target << ' ' << banme << ' ' << autoMake << ' ' << item << ' ' << ibuff;
     const int mega = xd::forms::TakeChoiceMega(fop) ? 1 : 0;
+    const int request = kind == 0x13 ? xd::z::ReplayChoice(fop) : 0;
+    requests.push_back(request);
+    extended = extended || request != 0;
     anyMega = anyMega || mega != 0;
     recList.push_back(one.str());
     megaList.push_back(mega);
@@ -3100,7 +3107,11 @@ std::string DescribeActions(void* trainer) {
     count = 1;
   }
   std::string recs;
-  for (size_t i = 0; i < recList.size(); i++) recs += recList[i] + (anyMega ? " " + std::to_string(megaList[i]) : std::string());
+  for (size_t i = 0; i < recList.size(); i++) {
+    recs += recList[i];
+    if (anyMega || extended) recs += " " + std::to_string(megaList[i]);
+    if (extended) recs += " " + std::to_string(requests[i]);
+  }
   return std::to_string(count) + recs;
 }
 
@@ -3108,17 +3119,19 @@ bool ApplyActions(void* trainer, const std::string& text) {
   std::istringstream in(text);
   int count = 0;
   in >> count;
-  const int perAction = ActionNumbers(text);
+  const int perAction = ActionNumbers(text, !Active());
   if (perAction == 0 || count < 0) return false;
-  const bool withMega = perAction == 9;
+  const bool withMega = perAction >= 9;
   for (int i = 0; i < count; i++) {
     unsigned j, kind, target, item, ibuff, mega = 0;
     int buff, banme, autoMake;
     in >> j >> kind >> buff >> target >> banme >> autoMake >> item >> ibuff;
     if (withMega) in >> mega;
-    if (!in) return false;
+    int request = 0;
+    if (perAction == 10) in >> request;
+    if (!in || j > 1 || mega > 1 || (request && (kind != 0x13 || mega || autoMake))) return false;
     void* fop = fightTrainerGetValidFightOutPokemonPtr(trainer, static_cast<uint16_t>(j));
-    if (!fop) return false;
+    if (!fop || (request && !xd::z::RestoreChoice(fop, request, banme, buff))) return false;
     fightOutPokemonInitFightActionBuff(fop);
     if (kind == 0x13) {
       xd::forms::SetFriendApplying(true);

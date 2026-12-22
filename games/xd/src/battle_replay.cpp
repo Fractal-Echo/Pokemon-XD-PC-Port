@@ -1,4 +1,6 @@
 #include "xd_mod_assets.h"
+#include "online_room.h"
+#include "xd_zmoves.h"
 #include "battle_replay.h"
 
 #include "online_battle.h"
@@ -144,6 +146,7 @@ struct Recording {
   bool on = false;
   bool online = false;
   File file;
+  bool extendedActions = false;
   uint32_t encounter = 0, seed0 = 0, choices = 0, turns = 0;
   int fightKind = 0;
   bool important = false;
@@ -223,7 +226,8 @@ void FillHeader(File& f, const Recording& r, uint32_t result, bool complete) {
   f.Set("created", Now("%Y-%m-%d %H:%M:%S"));
   f.Set("port_version", PortXD_PortVersion());
   f.Set("port_commit", PortXD_PortCommit());
-  f.Set("snapshot", PortXD_SnapshotId());
+  if (r.extendedActions) f.Set("extended_actions", "1");
+  f.Set("snapshot", std::string(PortXD_SnapshotId()) + (r.extendedActions ? " (requires battle form-change support)" : ""));
   f.Set("disc", "GXXE01");
   f.Set("endian", "pc");
   f.Set("settings", SettingsForFile());
@@ -336,6 +340,7 @@ struct Play {
   bool on = false;
   File file;
   std::string path;
+  bool needsZ = false;
   std::vector<Choice> choices;
   std::vector<std::vector<uint32_t>> segs;
   size_t seg = 0, segPos = 0;
@@ -413,6 +418,7 @@ bool ParseBody(Play& p, std::string* why) {
       in >> bar;
       std::getline(in, c.actions);
       while (!c.actions.empty() && c.actions.front() == ' ') c.actions.erase(0, 1);
+      if (xd::online::ActionNumbers(c.actions, true) == 10) p.needsZ = true;
       p.choices.push_back(c);
     } else if (word == "rng") {
       size_t n = 0;
@@ -629,6 +635,10 @@ bool Prepare() {
     return false;
   }
   std::string snapshotWanted = P.file.Get("snapshot"), snapshotHave = PortXD_SnapshotId();
+  if (P.file.Get("extended_actions") == "1") {
+    P.needsZ = true;
+    snapshotHave += " (requires battle form-change support)";
+  }
   if (snapshotWanted != snapshotHave) {
     Refuse("This replay was made with another game build (decomp snapshot " + snapshotWanted + "; this game is built from " + snapshotHave +
            "). Its battle would not play the same. Watch it with the version that made it (" + P.file.Get("port_version") + ").");
@@ -761,6 +771,7 @@ uint8_t SelectAction(void* trainer, uint32_t fightType, uint8_t (*real)(void*, u
     char head[96];
     std::snprintf(head, sizeof head, "choice %u side %d ai %d r %d seed %s | ", n, side, ai, static_cast<int>(r), Hex8(seed ? *seed : 0).c_str());
     std::lock_guard<std::mutex> lock(sLock);
+    if (xd::online::ActionNumbers(actions, true) == 10) R.extendedActions = true;
     R.body.push_back(std::string(head) + actions);
     Log("choice %u: side %d %s: %s", n, side, ai ? "AI" : "menu", actions.c_str());
     return r;
@@ -1292,6 +1303,13 @@ void PadPoll(void* statusArray, bool titleOpen) {
     }
     if (!P.refusedChecked) {
       P.refusedChecked = true;
+      if (P.needsZ && !xd::z::Enabled()) {
+        const char* why = "This replay uses a mod's form change. Turn that mod on before playing it.";
+        Refuse(why);
+        PortVideo_Notice(why, 1.0);
+        Quit(2);
+        return;
+      }
       if (!CheckEnvironment()) {
         PortVideo_Notice("This replay needs other mods than this game has on. See the log.", 1.0);
         Quit(2);

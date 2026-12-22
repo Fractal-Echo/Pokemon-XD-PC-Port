@@ -15,16 +15,22 @@
 
 namespace xd::online {
 
-int ActionNumbers(const std::string& text) {
+int RoomActionWidth(int count, size_t numbers) {
+  if (count < 0 || count > 2) return 0;
+  if (numbers == static_cast<size_t>(count) * 9) return 9;
+  if (numbers == static_cast<size_t>(count) * 8) return 8;
+  return 0;
+}
+
+int ActionNumbers(const std::string& text, bool offlineReplay) {
   std::istringstream in(text);
   std::string word;
   if (!(in >> word) || word.size() > 3 || word.find_first_not_of("0123456789") != std::string::npos) return 0;
   const size_t count = static_cast<size_t>(std::atoi(word.c_str()));
   size_t numbers = 0;
   while (in >> word) numbers++;
-  if (numbers == count * 9) return 9;
-  if (numbers == count * 8) return 8;
-  return 0;
+  if (offlineReplay && count > 0 && count <= 2 && numbers == count * 10) return 10;
+  return RoomActionWidth(static_cast<int>(count), numbers);
 }
 
 uint64_t Fnv64(const void* data, size_t size, uint64_t seed) {

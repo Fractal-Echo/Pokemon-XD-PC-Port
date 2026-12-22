@@ -7,6 +7,16 @@ place: [FEATURES.md](FEATURES.md).
 Optional mods (More Player Models, Pokemon Follow, Co-op: Player 2, Battle Tower, Safari Zone and mods by other people) are **not part of
 these updates**. They are separate downloads: add them on the launcher's **Mods** page ("Add a mod (.zip)...", or the **Browse** tab).
 
+## 0.9.19
+
+- **Steadier 60 fps on fast screens (120 Hz and up).** The game no longer turns the in-between pictures off for a few seconds when a picture is late but the in-between step was quick; a short pause now only follows when that step was really slow, and it lasts a quarter of a second (half a second at most).
+- **Saves inside a mod's room.** Continuing a save made in a room whose mod is now off or removed no longer loads into a missing place: the game says so first and names the mod. Switch the mod back on, or choose "Return to safety" to continue from the last room of the original game you were in (or the Pokemon HQ Lab on older saves). Nothing changes until you save, and the mod's saved data stays for when it is back. Mod makers: nothing to do, see docs/modding/rooms.md.
+- **Long Pokemon names after evolving.** A Pokemon with a long Gen 5-7 name (Fletchinder, Crabominable and the like) that was never nicknamed now gets its new name when it evolves; before, Fletchinder became Talonflame but kept the name FLETCHINDER. Nicknames you gave are still kept.
+- **Move descriptions cut off.** Gen 4-7 move descriptions that mods and the Pokedex read (for example Sticky Web) are now complete; they were cut at the second line break and could end in a stray letter.
+- **Mod abilities that depend on a status (Marvel Scale, Guts).** `stat_mods` entries now take a `"when"` test about the owner (`has_status`, `user_status:burn`, ...) and also the stats accuracy and evasion, so "Defense x1.5 while it has a status problem" or "Attack x1.5 while statused" can be written as a mod ability. New ability key `ignore_burn` (the owner's burn does not halve its physical moves, as Guts does). Online: no change to the protocol.
+- **Mod makers: Battle Sim lessons.** The mod checker no longer rejects `"text"` on an edited lesson row (`"#56": { "text": { "title": ... } }`), which the game already supported. A lesson has a new field `flag`: the story flag set when the player finishes it, as a number, a flag name or a flag your mod adds. Give each copied lesson its own, so finishing one does not mark the others done. The change-data guide now also shows how to look at one lesson (`--show deckdata_virtual "#56"`).
+- **A second form after Mega Evolution (mods).** A mod can let a Pokemon change form again in battle, for example Mega Rayquaza to its own Ultimate Rayquaza: starting form + held item to a new form, once per battle for each limit name. It shows as a Change Form row next to Mega Evolution and keeps HP. Mod makers: `battle/special_actions.json`, see docs/modding/special-actions.md. Not available in online battles.
+
 ## 0.9.18
 
 - **Other Modes on the title screen.** When a mod adds its own game mode, VS MODE becomes OTHER MODES and lists VS MODE, ONLINE and each mode the mods add. Without such a mod the title stays as it was. Mod makers: register a mode with `add_mode` (older registrations still work).

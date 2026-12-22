@@ -6,6 +6,7 @@
 #include "xd_pokedex.h"
 #include "xd_added_rows.h"
 #include "xd_worldmap_places.h"
+#include "xd_speedrun.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -98,6 +99,7 @@ void pokemonBiosSetSpeDefEffort(void* p, u16 v);
 void pokemonBiosSetNimblenessEffort(void* p, u16 v);
 void pokemonResetBasisStatus(void* p);
 u16 pokemonBiosGetPokemonDataId(void* p);
+char* pokemonBiosGetNicknamePtr(void* p);
 void pokemonBiosSetPokemonDataId(void* p, u16 id);
 s32 pokemon_GetHp(void* p);
 s32 pokemon_GetMaxHp(void* p);
@@ -230,6 +232,9 @@ uint32_t PortVI_GetFlipCount(void);
 void PortInput_DevMenuNote(const char* action);
 const char* PortInput_ReplayDevMenuAt(size_t index, uint32_t* frame);
 }
+
+void deckDataVirtualDB_SetFlagData(u16 id, bool on);
+bool deckDataVirtualDB_GetFlagData(u16 id);
 
 namespace {
 
@@ -459,6 +464,10 @@ void Perform(const std::string& action) {
     xd::hidden::Give(p, false);
     pokemonBiosSetTokuseiFlag(p, which != 0);
     sStatus = "ability: party slot " + std::to_string(slot) + " ability flag " + std::to_string(which);
+  } else if (k == "movedoc") {
+    const uint16_t move = static_cast<uint16_t>(Num(w, 1, 0));
+    std::fprintf(stderr, "[dev menu] movedoc: move %u: \"%s\"\n", static_cast<unsigned>(move), xd::pokedex::MoveDescriptionOf(move).c_str());
+    sStatus = "movedoc: " + std::to_string(move);
   } else if (k == "setmoves") {
     const long slot = Num(w, 1, 1);
     void* p = slot >= 1 && slot <= 6 ? reinterpret_cast<void*>(heroGetStatus(nullptr, 3, static_cast<u16>(slot - 1))) : nullptr;
@@ -486,6 +495,10 @@ void Perform(const std::string& action) {
     }
     sStatus = text;
     std::fprintf(stderr, "[devmenu] %s\n", text.c_str());
+  } else if (k == "lessondone") {
+    const u16 row = static_cast<u16>(Num(w, 1));
+    if (w.size() > 2) deckDataVirtualDB_SetFlagData(row, Num(w, 2) != 0);
+    std::fprintf(stderr, "[dev menu] lesson %u done = %d\n", row, deckDataVirtualDB_GetFlagData(row) ? 1 : 0);
   } else if (k == "tutorial") {
     std::fprintf(stderr, "[devmenu] tutorial selection %d\n", menuScriptTutorial());
   } else if (k == "lua") {
@@ -866,6 +879,11 @@ void Perform(const std::string& action) {
   } else if (k == "win") {
     if (dbgMenuFightStopHostWin() < 0) sStatus = "not in a battle";
   } else if (k == "save") {
+    if (!xd::speedrun::FieldMapUp()) {
+      sStatus = "save: not in the field (nothing done)";
+      std::fprintf(stderr, "[dev menu] save: not in the field, nothing done%c", 10);
+      return;
+    }
     if (fightIsFight() != 0) {
       sStatus = "save: not during a battle";
       return;
@@ -974,6 +992,12 @@ void Perform(const std::string& action) {
       fadeCheck(1);
     } else {
       r = pokemonEvolutionAll(p, species, 0, &info, nullptr, 1, 0, 1);
+    }
+    {
+      const char16_t* nick = reinterpret_cast<const char16_t*>(pokemonBiosGetNicknamePtr(p));
+      std::string text;
+      for (int i = 0; nick != nullptr && i < 11 && nick[i] != 0; i++) text += nick[i] < 0x80 ? static_cast<char>(nick[i]) : '?';
+      std::fprintf(stderr, "[dev menu] evolve: party slot %d is now species %u, its stored name is \"%s\"\n", slot, static_cast<unsigned>(pokemonBiosGetPokemonDataId(p)), text.c_str());
     }
     sStatus = "evolve: the scene returned " + std::to_string(r);
   } else if (k == "usepatch") {

@@ -448,11 +448,30 @@ In builds that list `allyTrainer` and `enemyTrainer` under `--fields deckdata_vi
 
 The two fields change only the trainer numbers. Copying lesson 56 preserves the virtual deck selector in each packed ID. For example, the USA disc's lesson 56 stores 262247 and 262248, which select deck 4 and trainers 103 and 104. Avoid also writing `allyDeck..flag` on the same row.
 
+To look at one lesson, give the **row number** (a number with `#`), not a field name: `xd_data_mods <disc> --show deckdata_virtual "#56"` (`--show` takes the table and then the entry; `allyDeck` is a field, so `--show deckdata_virtual allyDeck` answers "has no entry allyDeck"). `xd_data_mods <disc> --fields deckdata_virtual` lists the fields you can set.
+
+### A lesson's own completion flag
+
+The field `flag` (4 bytes at 0x1C of the row, also the last number of `allyDeck..flag`) is the **story flag** the game switches on when the player finishes the lesson. The value is a `flag_data` row number, the same flag number story scripts and `G.flagTest` use. A copied lesson keeps the copied row's flag, so finishing the copy would also mark the original (and every other copy) as done. Give each lesson its own flag. `"flag"` takes a number, a flag name from `xd_data_mods <disc> --names flag`, or the name of a flag your mod adds in the same or an earlier data file:
+
+```json
+{
+  "add": {
+    "flags": { "bonus_done": {} },
+    "deckdata_virtual": {
+      "bonus": { "copy": 56, "flag": "bonus_done", "text": { "title": "Bonus lesson" } }
+    }
+  }
+}
+```
+
+The game does not make a flag for you: a copied lesson that sets no `flag` shares the original's, so set one on every lesson you add.
+
 The terminal lists the new lesson. Your own [story menu](story-scripts.md#launching-a-battle-sim-lesson) can also call `start_tutorial("practice")` directly. Use the lesson key here. The normal `start_battle` command takes a different kind of ID.
 
 ### Lesson text
 
-In a mod's `data/lesson.json`, use `text` on any `deckdata_virtual` row. This example changes the first lesson on the US disc and adds one with the same teams.
+In a mod's `data/lesson.json`, use `text` on any `deckdata_virtual` row (an edited row like `"#56"` as well as an added one; the mod checker accepts both). This example changes the first lesson on the US disc and adds one with the same teams.
 
 ```json
 {
@@ -474,4 +493,4 @@ In a mod's `data/lesson.json`, use `text` on any `deckdata_virtual` row. This ex
 }
 ```
 
-The Battle CD player, bag, shop and tutorial terminal read the row's messages. Omitted fields keep the original words. Add translations alongside them, for example `"title.fr": "Premiers pas"`. Check the disc's `tutorialdata` for lesson numbers. Scroll down to see added rows just above Exit and highlight a lesson to see `explanation2`. Adding a row gives it a terminal entry, with no new inventory item. Copies share the original completion flag unless you change it. Up to 64 rows can be added.
+The Battle CD player, bag, shop and tutorial terminal read the row's messages. Omitted fields keep the original words. Add translations alongside them, for example `"title.fr": "Premiers pas"`. Check the disc's `tutorialdata` for lesson numbers. Scroll down to see added rows just above Exit and highlight a lesson to see `explanation2`. Adding a row gives it a terminal entry, with no new inventory item. Copies share the original completion flag unless you set their own `flag` (see above). Up to 64 rows can be added.

@@ -16,7 +16,7 @@ namespace js = engine::mods::json;
 int StatNumber(const std::string& w) {
   if (w == "best") return 8;
   static const std::pair<const char*, int> k[] = {{"atk", 1}, {"attack", 1}, {"def", 2}, {"defense", 2}, {"spe", 3}, {"speed", 3}, {"spa", 4},
-                                                  {"spatk", 4}, {"spd", 5}, {"spdef", 5}, {"acc", 6}, {"accuracy", 6}, {"eva", 7}, {"evasion", 7}};
+                                                  {"spatk", 4}, {"sp_attack", 4}, {"sp_atk", 4}, {"special_attack", 4}, {"spd", 5}, {"spdef", 5}, {"sp_defense", 5}, {"sp_def", 5}, {"special_defense", 5}, {"acc", 6}, {"accuracy", 6}, {"eva", 7}, {"evasion", 7}};
   for (const auto& p : k) if (w == p.first) return p.second;
   return 0;
 }
@@ -395,7 +395,7 @@ void ParseAbility(Ctx& c, const std::string& name, const js::Value& v) {
   static const std::set<std::string> known = {"id", "override", "keep_native", "text", "switch_in", "end_of_turn", "ko", "contact", "switch_out", "before_move", "damage_dealt",
                                               "damage_taken", "stat_mods", "absorb", "stat_drop_block", "status_block", "priority", "reflect_status",
                                               "remove_secondary", "script", "acts_as", "_note", "unnerve", "disable_on_hit", "poison_any_type", "strong_wind", "strong_weather", "parental_bond", "infiltrator", "illusion", "berry_eaten", "half_hp", "type_by_item", "hit", "hit_dealt", "fainted", "stat_dropped", "any_faint", "convert", "aura", "breaks_auras",
-                                              "immune_moves", "dancer", "accuracy_against", "accuracy_dealt", "crit_when", "contrary", "blocks_priority", "no_contact"};
+                                              "immune_moves", "dancer", "accuracy_against", "accuracy_dealt", "crit_when", "contrary", "blocks_priority", "no_contact", "ignore_burn"};
   for (const auto& k : v.order) if (!known.count(k)) { c.Problem(v.line, "unknown key \"" + k + "\" in the ability \"" + name + "\""); return; }
   double n = 0;
   const js::Value* ov = Get(v, "override");
@@ -487,8 +487,8 @@ void ParseAbility(Ctx& c, const std::string& name, const js::Value& v) {
     if (sm->kind != js::Value::Kind::Array) { c.Problem(sm->line, "\"stat_mods\" is a list"); ok = false; }
     else for (const auto& x : sm->items) {
       StatMod s; std::string st;
-      if (x.kind != js::Value::Kind::Object || !Get(x, "stat") || !Str(*Get(x, "stat"), st) || StatNumber(st) == 0 || StatNumber(st) > 5 || !Num(Get(x, "mult"), n) || n <= 0 || n > 10) {
-        c.Problem(x.line, "a stat mod is { \"stat\": \"atk\", \"mult\": 2 } (atk, def, spe, spa, spd)"); ok = false; continue;
+      if (x.kind != js::Value::Kind::Object || !Get(x, "stat") || !Str(*Get(x, "stat"), st) || StatNumber(st) == 0 || StatNumber(st) > 7 || !Num(Get(x, "mult"), n) || n <= 0 || n > 10) {
+        c.Problem(x.line, "a stat mod is { \"stat\": \"atk\", \"mult\": 2, \"when\": \"has_status\" } (atk, def, spe, spa, spd, acc, eva)"); ok = false; continue;
       }
       s.stat = StatNumber(st); s.percent = static_cast<int>(std::lround(n * 100));
       if (!ParseWhen(c, Get(x, "when"), s.when)) { ok = false; continue; }
@@ -536,7 +536,7 @@ void ParseAbility(Ctx& c, const std::string& name, const js::Value& v) {
   flag("breaks_auras", a.breaksAuras);
   flag("remove_secondary", a.removesSecondary);
   flag("script", a.script);
-  flag("unnerve", a.unnerve); flag("poison_any_type", a.poisonAnyType); flag("strong_wind", a.strongWind); flag("infiltrator", a.infiltrator); flag("parental_bond", a.parentalBond); flag("illusion", a.illusion);
+  flag("unnerve", a.unnerve); flag("poison_any_type", a.poisonAnyType); flag("strong_wind", a.strongWind); flag("infiltrator", a.infiltrator); flag("parental_bond", a.parentalBond); flag("illusion", a.illusion); flag("ignore_burn", a.ignoreBurn);
   if (const js::Value* w = Get(v, "strong_weather")) {
     const std::string s = w->kind == js::Value::Kind::String ? w->text : std::string();
     a.strongWeather = s == "sun" ? 1 : s == "rain" ? 2 : (s == "wind" || s == "winds") ? 6 : 0;
@@ -732,6 +732,7 @@ uint64_t Digest(const Defs& d) {
     h.Add(0x0711u); h.Add(static_cast<uint64_t>(a.id)); h.Add(a.unnerve); h.Add(static_cast<uint64_t>(a.disableOnHit)); h.Add(a.poisonAnyType); h.Add(a.strongWind); h.Add(a.infiltrator); if (a.illusion) h.Add(0x0716u); for (int dm : a.dancer) h.Add(static_cast<uint64_t>(dm));
     h.Add(a.berryEaten); h.Add(a.halfHp); for (const auto& t : a.typeByItem) { h.Add(static_cast<uint64_t>(t.item)); h.Add(static_cast<uint64_t>(t.type)); }
   }
+  for (const auto& a : d.abilities) if (a.ignoreBurn) { h.Add(0x0718u); h.Add(static_cast<uint64_t>(a.id)); }
   for (const auto& kv : d.hiddenNat) { h.Add(0x0712u); h.Add(static_cast<uint64_t>(kv.first)); h.Add(static_cast<uint64_t>(kv.second)); }
   for (const auto& kv : d.hiddenRow) { h.Add(0x0713u); h.Add(static_cast<uint64_t>(kv.first)); h.Add(static_cast<uint64_t>(kv.second)); }
   return h.h;
